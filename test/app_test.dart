@@ -4,9 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hnh_app/data/api.dart';
 import 'package:hnh_app/data/attendance.dart';
 import 'package:hnh_app/data/employee.dart';
+import 'package:hnh_app/data/gender.dart';
 import 'package:hnh_app/data/location.dart';
 import 'package:hnh_app/data/token_store.dart';
 import 'package:hnh_app/main.dart';
+import 'package:hnh_app/widgets/iso/office_scene.dart';
+import 'package:hnh_app/widgets/iso/person.dart';
 import 'package:hnh_app/widgets/iso/seat_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -26,6 +29,7 @@ class MemoryStore implements TokenStore {
 /// hnh-api와 같은 모양으로 답하는 가짜 서버
 class FakeServer {
   final String role;
+  String? gender;
   final requests = <String>[];
   final bodies = <String, Map<String, dynamic>>{};
   Map<String, dynamic>? today;
@@ -117,7 +121,9 @@ class FakeServer {
       'GET /me' || 'PATCH /me' || 'POST /me/password' => (
           200,
           {
+            'id': 7,
             'role': role,
+            'gender': bodies['PATCH /me']?['gender'] ?? gender,
             'name': '홍길동',
             'phone': bodies['PATCH /me']?['phone'] ?? '01012345678',
             'email': null,
@@ -438,7 +444,7 @@ void main() {
 
   testWidgets('가입 내용을 확인하고 서버로 보낸다', (tester) async {
     final server = FakeServer('employee');
-    await open(tester, server);
+    await open(tester, server, size: const Size(390, 1400));
     await tapText(tester, find.text('회원가입'));
     await tapText(tester, find.text('직원'));
     final values = ['HNH-TESTCODE', 'hong1', 'short', '홍길동', '01012345678'];
@@ -452,12 +458,19 @@ void main() {
     await waitForMessage(tester);
     await tester.enterText(find.byType(TextField).at(2), 'long-enough');
     await tapText(tester, find.text('가입 완료하기'));
+    expect(find.text('성별을 선택해주세요.'), findsOneWidget);
+    expect(server.requests, isNot(contains('POST /auth/signup')));
+
+    await waitForMessage(tester);
+    await tapText(tester, find.text('여성'));
+    await tapText(tester, find.text('가입 완료하기'));
     expect(server.bodies['POST /auth/signup'], {
       'role': 'employee',
       'companyCode': 'HNH-TESTCODE',
       'loginId': 'hong1',
       'password': 'long-enough',
       'name': '홍길동',
+      'gender': 'female',
       'phone': '01012345678',
     });
     expect(find.text('출근 전'), findsOneWidget);
@@ -749,6 +762,35 @@ void main() {
     await tapText(tester, find.text('저장하기'));
     expect(server.bodies['PATCH /me'], {'phone': '01099998888', 'email': null});
     expect(find.text('01099998888'), findsOneWidget);
+  });
+
+  testWidgets('내 정보에서 성별을 바꾸면 그림도 바뀐다', (tester) async {
+    final server = FakeServer('employee');
+    await open(tester, server);
+    await login(tester);
+    Gender shown() => tester.widget<OfficeScene>(find.byType(OfficeScene)).look.gender;
+    expect(shown(), Gender.male);
+    await tester.tap(find.byTooltip('내 정보'));
+    await tester.pumpAndSettle();
+    expect(find.text('성별'), findsOneWidget);
+    await tapText(tester, find.text('수정'));
+    await tapText(tester, find.text('여성'));
+    await tapText(tester, find.text('저장하기'));
+    expect(server.bodies['PATCH /me'], {'phone': '01012345678', 'email': null, 'gender': 'female'});
+    expect(find.text('여성'), findsOneWidget);
+    expect(shown(), Gender.female);
+  });
+
+  test('옷은 하루 동안 같고 날짜와 사람에 따라 달라진다', () {
+    final day = DateTime(2026, 12, 26, 9);
+    Object clothes(int id, DateTime day) {
+      final look = PersonLook.of(id, Gender.female, day);
+      return (look.top, look.pants);
+    }
+
+    expect(clothes(7, day), clothes(7, DateTime(2026, 12, 26, 18)));
+    expect({for (var i = 0; i < 30; i++) clothes(7, day.add(Duration(days: i)))}.length, greaterThan(8));
+    expect({for (var id = 1; id <= 30; id++) clothes(id, day)}.length, greaterThan(8));
   });
 
   test('근무 시간은 서버와 같게 계산하고 한국 시각으로 보여준다', () {

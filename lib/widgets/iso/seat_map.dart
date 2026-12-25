@@ -4,6 +4,7 @@ import '../../data/employee.dart';
 import '../../theme/tokens.dart';
 import '../app_icon.dart';
 import 'iso.dart';
+import 'person.dart';
 
 IsoShade shadeOf(EmployeeStatus status) => switch (status) {
       EmployeeStatus.work => IsoShade.work,
@@ -17,7 +18,10 @@ IsoShade shadeOf(EmployeeStatus status) => switch (status) {
 class SeatMap extends StatelessWidget {
   final List<Employee> employees;
   final EmployeeStatus? filter;
-  const SeatMap({super.key, required this.employees, this.filter});
+
+  /// 옷은 날마다 바뀐다.
+  final DateTime day;
+  const SeatMap({super.key, required this.employees, required this.day, this.filter});
 
   static const _columns = 4;
   static const _s = 24.25;
@@ -54,7 +58,7 @@ class SeatMap extends StatelessWidget {
         ..write(iso.box(x, y, x + 1.9, y + 1.1, 0, .75, shadeOf(employees[i].status)))
         ..write(iso.wallY(y + .3, x + .5, x + 1.5, .75, 1.45,
             here ? IsoShade.room.top : IsoShade.screenOff))
-        ..write(here ? iso.person(x + 1, y + 1.75, .8) : '')
+        ..write(here ? personSvg(PersonPose.sitting, PersonLook.of(employees[i].id, employees[i].gender, day), iso.at(x + 1, y + 1.8), .45, mirrored: true) : '')
         ..write('</g>');
     }
     svg.write('</svg>');

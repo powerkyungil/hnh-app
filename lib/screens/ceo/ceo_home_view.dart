@@ -71,7 +71,7 @@ class _CeoHomeViewState extends State<CeoHomeView> {
 
     final seats = AppPanel(
       padding: const EdgeInsets.all(12),
-      child: SeatMap(employees: employees, filter: _filter),
+      child: SeatMap(employees: employees, day: koreaNow(), filter: _filter),
     );
     final table = AppTable(
       minWidth: 350,

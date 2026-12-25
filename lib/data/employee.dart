@@ -1,4 +1,5 @@
 import 'attendance.dart';
+import 'gender.dart';
 import 'work_request.dart';
 
 enum EmployeeStatus {
@@ -16,6 +17,7 @@ enum EmployeeStatus {
 class Employee {
   final int id;
   final String name;
+  final Gender? gender;
   final WorkDay? day;
 
   /// 그날 승인된 휴가와 외근
@@ -24,6 +26,7 @@ class Employee {
   Employee.fromJson(Map<String, dynamic> json)
       : id = json['id'] as int,
         name = json['name'] as String,
+        gender = Gender.parse(json['gender']),
         day = json['attendance'] == null
             ? null
             : WorkDay.fromJson(json['attendance'] as Map<String, dynamic>),

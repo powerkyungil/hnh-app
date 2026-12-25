@@ -7,6 +7,7 @@ import '../widgets/app_button.dart';
 import '../widgets/app_loader.dart';
 import '../widgets/app_parts.dart';
 import '../widgets/iso/office_scene.dart';
+import '../widgets/iso/person.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -21,6 +22,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _autoLogin = false;
   bool _isBusy = false;
   bool _isRestoring = true;
+  final _look = PersonLook.random();
 
   @override
   void initState() {
@@ -110,8 +112,8 @@ class _LoginScreenState extends State<LoginScreen> {
                             child: Text('조금 더 편안한\n출퇴근의 시작', style: AppText.title.copyWith(fontSize: 28)),
                           ),
                           const SizedBox(height: 8),
-                          const Center(
-                            child: SizedBox(width: 290, child: OfficeScene(status: WorkStatus.before)),
+                          Center(
+                            child: SizedBox(width: 290, child: OfficeScene(status: WorkStatus.before, look: _look)),
                           ),
                           const SizedBox(height: 16),
                           AppField(
