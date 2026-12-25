@@ -73,18 +73,6 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text('지금 $action할까요?', style: AppText.title.copyWith(fontSize: 22)),
-              const SizedBox(height: 16),
-              // Map Placeholder
-              Container(
-                height: 160,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(AppSizes.panelRadius),
-                  border: Border.all(color: AppColors.line),
-                ),
-                child: Text('카카오맵 영역 (추후 연동)', style: AppText.caption),
-              ),
               const SizedBox(height: 20),
               Row(
                 children: [
