@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../data/employee.dart';
+import '../../data/api.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_icon.dart';
@@ -21,7 +21,7 @@ class _CeoMainScreenState extends State<CeoMainScreen> {
   static const _menu = ['오늘 현황', '직원 기록', '직원 관리', '공지사항'];
 
   int _selectedIndex = 0;
-  final List<Employee> _employees = loadEmployees();
+  late final String _companyName = ApiScope.of(context).user!.company;
 
   void _onItemTapped(int index) {
     setState(() {
@@ -29,28 +29,19 @@ class _CeoMainScreenState extends State<CeoMainScreen> {
     });
   }
 
-  void _openProfile() => showProfileSheet(
-        context,
-        name: '김대표',
-        role: '대표이사',
-        joinDate: '2020.01.01',
-        phone: '010-9999-9999',
-        email: 'ceo@hnhtech.com',
-      );
-
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= AppSizes.wide;
-    final profile = AppIconButton(AppIcons.profile, label: '내 정보', onPressed: _openProfile);
-    // Replace with dynamic company name later if needed
-    final company = Text('(주) HNH Tech', style: AppText.strong);
+    final profile = AppIconButton(
+      AppIcons.profile,
+      label: '내 정보',
+      onPressed: () => showProfileSheet(context),
+    );
+    final company = Text(_companyName, style: AppText.strong);
     final view = switch (_selectedIndex) {
-      0 => CeoHomeView(employees: _employees, onNavigate: _onItemTapped),
+      0 => CeoHomeView(onNavigate: _onItemTapped),
       1 => const CeoHistoryView(),
-      2 => CeoEmployeeView(
-          employees: _employees,
-          onDelete: (id) => setState(() => _employees.removeWhere((e) => e.id == id)),
-        ),
+      2 => const CeoEmployeeView(),
       _ => const CeoNoticeView(),
     };
 

@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
+import '../../data/api.dart';
 import '../../data/attendance.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_loader.dart';
 import '../../widgets/app_parts.dart';
 import '../../widgets/clock_widget.dart';
 import '../../widgets/iso/office_scene.dart';
 
+typedef _HomeData = ({WorkDay? today, Map<String, WorkDay> days});
+
 class EmployeeHomeView extends StatefulWidget {
-  final Attendance attendance;
-  const EmployeeHomeView({super.key, required this.attendance});
+  const EmployeeHomeView({super.key});
 
   @override
   State<EmployeeHomeView> createState() => _EmployeeHomeViewState();
@@ -16,7 +19,9 @@ class EmployeeHomeView extends StatefulWidget {
 
 class _EmployeeHomeViewState extends State<EmployeeHomeView> {
   String? _expandedNoticeId;
+  bool _isBusy = false;
 
+  // 공지사항 API가 생기기 전까지 쓰는 예시
   final List<Map<String, String>> _recentNotices = [
     {
       'id': 'home_notice_0',
@@ -38,7 +43,35 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
     },
   ];
 
-  void _showConfirmSheet({required bool checkIn}) {
+  Future<_HomeData> _load(Api api) async {
+    final now = koreaNow();
+    final monday = DateTime.utc(now.year, now.month, now.day - now.weekday + 1);
+    final months = [now, if (monday.month != now.month) monday];
+    final results = await Future.wait<Object?>([api.today(), ...months.map(api.month)]);
+    return (
+      today: results.first as WorkDay?,
+      days: {for (final month in results.skip(1)) ...month as Map<String, WorkDay>},
+    );
+  }
+
+  Future<void> _record({required bool checkIn, required Future<void> Function() reload}) async {
+    final api = ApiScope.of(context);
+    setState(() => _isBusy = true);
+    String message;
+    try {
+      checkIn ? await api.checkIn() : await api.checkOut();
+      message = checkIn ? '출근 처리가 완료되었어요 🎉' : '퇴근 처리가 완료되었어요';
+    } catch (error) {
+      message = errorText(error);
+    }
+    // 응답을 못 받았어도 서버에는 저장됐을 수 있으므로 항상 다시 불러온다.
+    await reload();
+    if (!mounted) return;
+    setState(() => _isBusy = false);
+    showAppMessage(context, message);
+  }
+
+  void _showConfirmSheet({required bool checkIn, required Future<void> Function() reload}) {
     final action = checkIn ? '출근' : '퇴근';
     showModalBottomSheet<void>(
       context: context,
@@ -80,16 +113,7 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
                       color: checkIn ? AppColors.work : AppColors.select,
                       onPressed: () {
                         Navigator.pop(sheetContext);
-                        setState(() {
-                          final now = DateTime.now();
-                          checkIn
-                              ? widget.attendance.checkIn(now)
-                              : widget.attendance.checkOut(now);
-                        });
-                        showAppMessage(
-                          context,
-                          checkIn ? '출근 처리가 완료되었어요 🎉' : '퇴근 처리가 완료되었어요',
-                        );
+                        _record(checkIn: checkIn, reload: reload);
                       },
                     ),
                   ),
@@ -103,101 +127,120 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
   }
 
   @override
-  Widget build(BuildContext context) => ClockWidget(
-        builder: (context, now) {
-          final status = widget.attendance.status(now);
-          final today = widget.attendance.current(now);
-          final (badge, badgeColor) = switch (status) {
-            WorkStatus.before => ('출근 전', AppColors.wait),
-            WorkStatus.working => ('근무 중', AppColors.work),
-            WorkStatus.done => ('퇴근 완료', AppColors.select),
-          };
-          final hint = switch (status) {
-            WorkStatus.before => '출근하면 근무 시간이 기록돼요',
-            WorkStatus.working =>
-              '${clockText(today!.start)}에 출근했어요. 지금까지 ${hoursSentence(today.worked(now))} 근무',
-            WorkStatus.done => '오늘도 수고하셨어요. ${hoursSentence(today!.worked(now))} 근무했어요',
-          };
+  Widget build(BuildContext context) => AppLoader<_HomeData>(
+    load: _load,
+    builder: (context, data, reload) =>
+        ClockWidget(builder: (context, now) => _content(data, now, reload)),
+  );
 
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(AppSizes.page, 4, AppSizes.page, 28),
+  Widget _content(_HomeData data, DateTime now, Future<void> Function() reload) {
+    final today = data.today;
+    final status = switch (today) {
+      null => WorkStatus.before,
+      // 앱을 켜 둔 채 날이 바뀌면 새로 출근할 수 있다
+      WorkDay(isWorking: false) when today.date != dateKey(now) => WorkStatus.before,
+      _ => today.isWorking ? WorkStatus.working : WorkStatus.done,
+    };
+    final worked = today?.worked(now);
+    final (badge, badgeColor) = switch (status) {
+      WorkStatus.before => ('출근 전', AppColors.wait),
+      WorkStatus.working => ('근무 중', AppColors.work),
+      WorkStatus.done => ('퇴근 완료', AppColors.select),
+    };
+    final hint = switch (status) {
+      WorkStatus.before => '출근하면 근무 시간이 기록돼요',
+      WorkStatus.working => '${clockText(today!.start)}에 출근했어요. 지금까지 ${hoursSentence(worked!)} 근무',
+      WorkStatus.done =>
+        worked == null ? '퇴근 기록이 없어요' : '오늘도 수고하셨어요. ${hoursSentence(worked)} 근무했어요',
+    };
+
+    return AppRefresh(
+      onRefresh: reload,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(AppSizes.page, 4, AppSizes.page, 28),
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('${now.month}월 ${now.day}일 ${weekdayOf(now)}요일', style: AppText.caption),
-                        Text(clockText(now), style: AppText.mono(52).copyWith(height: 1.15)),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: AppBadge(badge, color: badgeColor),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              OfficeScene(status: status),
-              const SizedBox(height: 14),
-              switch (status) {
-                WorkStatus.before => AppButton.primary(
-                    '출근하기',
-                    onPressed: () => _showConfirmSheet(checkIn: true),
-                  ),
-                WorkStatus.working => AppButton.primary(
-                    '퇴근하기',
-                    color: AppColors.select,
-                    onPressed: () => _showConfirmSheet(checkIn: false),
-                  ),
-                WorkStatus.done => const AppButton('오늘 근무 완료', large: true, onPressed: null),
-              },
-              const SizedBox(height: 14),
-              Semantics(
-                liveRegion: true,
-                child: Text(hint, textAlign: TextAlign.center, style: AppText.caption),
-              ),
-              const SizedBox(height: 14),
-              _WeekSummary(attendance: widget.attendance, today: today, now: now),
-              const SizedBox(height: 28),
-              Text('최근 공지사항', style: AppText.heading),
-              const SizedBox(height: 10),
-              for (final notice in _recentNotices)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: AppExpandable(
-                    title: notice['title']!,
-                    subtitle: notice['date']!,
-                    monoSubtitle: true,
-                    expanded: _expandedNoticeId == notice['id'],
-                    onToggle: () => setState(() {
-                      _expandedNoticeId = _expandedNoticeId == notice['id'] ? null : notice['id'];
-                    }),
-                    details: [Text(notice['content']!, style: AppText.body)],
-                  ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${now.month}월 ${now.day}일 ${weekdayOf(now)}요일', style: AppText.caption),
+                    Text(clockText(now), style: AppText.mono(52).copyWith(height: 1.15)),
+                  ],
                 ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: AppBadge(badge, color: badgeColor),
+              ),
             ],
-          );
-        },
-      );
+          ),
+          const SizedBox(height: 8),
+          OfficeScene(status: status),
+          const SizedBox(height: 14),
+          switch (status) {
+            _ when _isBusy => const AppButton('처리 중…', large: true, onPressed: null),
+            WorkStatus.before => AppButton.primary(
+              '출근하기',
+              onPressed: () => _showConfirmSheet(checkIn: true, reload: reload),
+            ),
+            WorkStatus.working => AppButton.primary(
+              '퇴근하기',
+              color: AppColors.select,
+              onPressed: () => _showConfirmSheet(checkIn: false, reload: reload),
+            ),
+            WorkStatus.done => const AppButton('오늘 근무 완료', large: true, onPressed: null),
+          },
+          const SizedBox(height: 14),
+          Semantics(
+            liveRegion: true,
+            child: Text(hint, textAlign: TextAlign.center, style: AppText.caption),
+          ),
+          const SizedBox(height: 14),
+          _WeekSummary(
+            days: {...data.days, ?today?.date: ?today},
+            today: status == WorkStatus.before ? null : today,
+            now: now,
+          ),
+          const SizedBox(height: 28),
+          Text('최근 공지사항', style: AppText.heading),
+          const SizedBox(height: 10),
+          for (final notice in _recentNotices)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: AppExpandable(
+                title: notice['title']!,
+                subtitle: notice['date']!,
+                monoSubtitle: true,
+                expanded: _expandedNoticeId == notice['id'],
+                onToggle: () => setState(() {
+                  _expandedNoticeId = _expandedNoticeId == notice['id'] ? null : notice['id'];
+                }),
+                details: [Text(notice['content']!, style: AppText.body)],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 출근, 퇴근, 이번 주 시간과 요일별 막대
 class _WeekSummary extends StatelessWidget {
-  final Attendance attendance;
+  final Map<String, WorkDay> days;
   final WorkDay? today;
   final DateTime now;
-  const _WeekSummary({required this.attendance, required this.today, required this.now});
+  const _WeekSummary({required this.days, required this.today, required this.now});
 
   @override
   Widget build(BuildContext context) {
     final week = [
-      for (var i = 1; i <= 7; i++) DateTime(now.year, now.month, now.day - now.weekday + i),
+      for (var i = 1; i <= 7; i++) DateTime.utc(now.year, now.month, now.day - now.weekday + i),
     ];
-    final hours = [for (final d in week) attendance.dayOf(d, now)?.worked(now)];
+    final hours = [for (final d in week) days[dateKey(d)]?.worked(now)];
     final total = hours.whereType<Duration>().fold(Duration.zero, (a, b) => a + b);
 
     return Column(
@@ -234,18 +277,18 @@ class _WeekSummary extends StatelessWidget {
   }
 
   Widget _stat(String title, String value) => Expanded(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: AppText.caption.copyWith(fontSize: 13)),
-              const SizedBox(height: 2),
-              Text(value, style: AppText.mono(19)),
-            ],
-          ),
-        ),
-      );
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: AppText.caption.copyWith(fontSize: 13)),
+          const SizedBox(height: 2),
+          Text(value, style: AppText.mono(19)),
+        ],
+      ),
+    ),
+  );
 
   Widget _bar(DateTime day, Duration? worked) {
     final isToday = sameDay(day, now);

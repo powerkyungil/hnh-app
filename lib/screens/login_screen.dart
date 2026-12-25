@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../data/api.dart';
 import '../data/attendance.dart';
 import '../theme/tokens.dart';
 import '../widgets/app_button.dart';
+import '../widgets/app_loader.dart';
 import '../widgets/app_parts.dart';
 import '../widgets/iso/office_scene.dart';
 
@@ -17,18 +19,47 @@ class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _idController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _autoLogin = false;
+  bool _isBusy = false;
+  bool _isRestoring = true;
 
-  void _login() {
+  @override
+  void initState() {
+    super.initState();
+    _restore();
+  }
+
+  Future<void> _restore() async {
+    final api = ApiScope.of(context);
+    await api.restored;
+    if (!mounted) return;
+    final user = api.user;
+    if (user != null) {
+      Navigator.pushReplacementNamed(context, user.homeRoute);
+    } else {
+      setState(() => _isRestoring = false);
+    }
+  }
+
+  Future<void> _login() async {
     final id = _idController.text.trim();
     if (id.isEmpty) {
       showAppMessage(context, '아이디를 입력해주세요');
       return;
     }
-    
-    if (id.toLowerCase().contains('ceo')) {
-      Navigator.pushReplacementNamed(context, '/ceo_main');
-    } else {
-      Navigator.pushReplacementNamed(context, '/employee_main');
+    if (_passwordController.text.isEmpty) {
+      showAppMessage(context, '비밀번호를 입력해주세요');
+      return;
+    }
+
+    final api = ApiScope.of(context);
+    setState(() => _isBusy = true);
+    try {
+      await api.login(id, _passwordController.text, remember: _autoLogin);
+      if (mounted) Navigator.pushReplacementNamed(context, api.user!.homeRoute);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isBusy = false);
+      showAppMessage(context, errorText(error));
     }
   }
 
@@ -41,6 +72,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isRestoring) return const Scaffold(body: AppLoading());
     return Scaffold(
       body: SafeArea(
         child: PhoneWidth(
@@ -131,7 +163,10 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       Padding(
                         padding: const EdgeInsets.only(top: 24),
-                        child: AppButton.primary('시작하기', onPressed: _login),
+                        child: AppButton.primary(
+                          _isBusy ? '로그인 중…' : '시작하기',
+                          onPressed: _isBusy ? null : _login,
+                        ),
                       ),
                     ],
                   ),

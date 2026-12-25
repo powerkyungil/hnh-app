@@ -1,60 +1,72 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../data/api.dart';
+import '../data/validation.dart';
 import '../theme/tokens.dart';
 import 'app_button.dart';
+import 'app_loader.dart';
 import 'app_parts.dart';
 
 /// 내 정보 확인, 수정, 로그아웃
-void showProfileSheet(
-  BuildContext context, {
-  required String name,
-  required String role,
-  required String joinDate,
-  required String phone,
-  required String email,
-}) {
+void showProfileSheet(BuildContext context) {
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => _ProfileSheet(
-      name: name,
-      role: role,
-      joinDate: joinDate,
-      phone: phone,
-      email: email,
-    ),
+    builder: (_) => const _ProfileSheet(),
   );
 }
 
 class _ProfileSheet extends StatefulWidget {
-  final String name;
-  final String role;
-  final String joinDate;
-  final String phone;
-  final String email;
-  const _ProfileSheet({
-    required this.name,
-    required this.role,
-    required this.joinDate,
-    required this.phone,
-    required this.email,
-  });
+  const _ProfileSheet();
 
   @override
   State<_ProfileSheet> createState() => _ProfileSheetState();
 }
 
 class _ProfileSheetState extends State<_ProfileSheet> {
+  late final Api _api = ApiScope.of(context);
+  late CurrentUser _user = _api.user!;
+  late final _phone = TextEditingController(text: _user.phone);
+  late final _email = TextEditingController(text: _user.email);
   bool _isEditing = false;
-  late final _role = TextEditingController(text: widget.role);
-  late final _phone = TextEditingController(text: widget.phone);
-  late final _email = TextEditingController(text: widget.email);
+  bool _isBusy = false;
+  String? _problem;
 
   @override
   void dispose() {
-    _role.dispose();
     _phone.dispose();
     _email.dispose();
     super.dispose();
+  }
+
+  Future<void> _save() async {
+    final email = _email.text.trim();
+    if (!isValidPhone(_phone.text)) return setState(() => _problem = '연락처를 확인해주세요.');
+    if (email.isNotEmpty && !isValidEmail(email)) {
+      return setState(() => _problem = '이메일 주소를 확인해주세요.');
+    }
+    setState(() {
+      _isBusy = true;
+      _problem = null;
+    });
+    try {
+      await _api.updateProfile(phone: _phone.text, email: email);
+      if (!mounted) return;
+      setState(() {
+        _user = _api.user!;
+        _isEditing = false;
+      });
+    } catch (error) {
+      if (mounted) setState(() => _problem = errorText(error));
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  void _logout() {
+    final navigator = Navigator.of(context);
+    _api.logout();
+    navigator.pushNamedAndRemoveUntil('/login', (_) => false);
   }
 
   @override
@@ -78,33 +90,39 @@ class _ProfileSheetState extends State<_ProfileSheet> {
                 ],
               ),
               const SizedBox(height: 16),
-              AppInfoRow('이름', widget.name),
-              if (!_isEditing) AppInfoRow('직급', _role.text),
-              AppInfoRow('입사일', widget.joinDate),
+              AppInfoRow('이름', _user.name),
+              AppInfoRow('회사', _user.company),
+              AppInfoRow('가입일', _user.joinedOn),
               if (_isEditing) ...[
                 const SizedBox(height: 8),
-                AppField(label: '직급', controller: _role),
+                AppField(
+                  label: '연락처',
+                  controller: _phone,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                ),
                 const SizedBox(height: 14),
-                AppField(label: '연락처', controller: _phone),
-                const SizedBox(height: 14),
-                AppField(label: '이메일', controller: _email),
+                AppField(
+                  label: '이메일',
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                ),
               ] else ...[
-                AppInfoRow('연락처', _phone.text),
-                AppInfoRow('이메일', _email.text),
+                AppInfoRow('연락처', _user.phone),
+                AppInfoRow('이메일', _user.email ?? '-'),
+              ],
+              if (_problem != null) ...[
+                const SizedBox(height: 12),
+                Semantics(liveRegion: true, child: Text(_problem!, style: AppText.strong)),
               ],
               const SizedBox(height: 24),
               if (_isEditing)
-                AppButton.primary('저장하기', onPressed: () => setState(() => _isEditing = false))
+                AppButton.primary(
+                  _isBusy ? '저장 중…' : '저장하기',
+                  onPressed: _isBusy ? null : _save,
+                )
               else
-                AppButton(
-                  '로그아웃',
-                  large: true,
-                  color: AppColors.absent,
-                  onPressed: () {
-                    Navigator.pop(context);
-                    Navigator.pushReplacementNamed(context, '/login');
-                  },
-                ),
+                AppButton('로그아웃', large: true, color: AppColors.absent, onPressed: _logout),
             ],
           ),
         ),

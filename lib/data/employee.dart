@@ -1,5 +1,8 @@
+import 'attendance.dart';
+
 enum EmployeeStatus {
   work('근무'),
+  done('퇴근'),
   field('외근'),
   leave('휴가'),
   absent('미출근');
@@ -8,42 +11,38 @@ enum EmployeeStatus {
   final String label;
 }
 
+/// 하루 현황에 나오는 직원
 class Employee {
-  final String id;
+  final int id;
   final String name;
-  final String team;
-  final String rank;
-  final String joinDate;
-  final String phone;
-  final String email;
-  final EmployeeStatus status;
-  final String? startTime;
+  final WorkDay? day;
 
-  const Employee({
-    required this.id,
-    required this.name,
-    required this.team,
-    required this.rank,
-    required this.joinDate,
-    required this.phone,
-    required this.email,
-    this.status = EmployeeStatus.work,
-    this.startTime,
-  });
+  Employee.fromJson(Map<String, dynamic> json)
+      : id = json['id'] as int,
+        name = json['name'] as String,
+        day = json['attendance'] == null
+            ? null
+            : WorkDay.fromJson(json['attendance'] as Map<String, dynamic>);
+
+  /// 외근과 휴가는 신청 기능이 생기면 서버가 알려준다.
+  EmployeeStatus get status => switch (day) {
+        null => EmployeeStatus.absent,
+        final day => day.isWorking ? EmployeeStatus.work : EmployeeStatus.done,
+      };
 }
 
-/// 기존 화면에 있던 예시 직원 10명. 출근 상태와 시각은 기존 히스토리 화면의
-/// 예시(전원 정상출근, 08:50)를 따른다. 서버를 연결할 때 이 함수를 바꾼다.
-List<Employee> loadEmployees() => List.generate(
-      10,
-      (index) => Employee(
-        id: 'emp_${index + 1}',
-        name: '직원 ${index + 1}',
-        team: index % 3 == 0 ? '기획팀' : (index % 2 == 0 ? '디자인팀' : '개발팀'),
-        rank: index == 0 ? '팀장' : '사원',
-        joinDate: '2023.01.${(index + 1).toString().padLeft(2, '0')}',
-        phone: '010-1234-567$index',
-        email: 'emp${index + 1}@hnhtech.com',
-        startTime: '08:50',
-      ),
-    );
+/// 직원 관리에 나오는 정보
+class EmployeeInfo {
+  final int id;
+  final String name;
+  final String phone;
+  final String? email;
+  final String joinedOn;
+
+  EmployeeInfo.fromJson(Map<String, dynamic> json)
+      : id = json['id'] as int,
+        name = json['name'] as String,
+        phone = json['phone'] as String,
+        email = json['email'] as String?,
+        joinedOn = json['joinedOn'] as String;
+}
