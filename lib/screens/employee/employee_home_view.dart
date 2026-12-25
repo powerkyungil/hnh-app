@@ -12,6 +12,7 @@ import '../../widgets/iso/office_scene.dart';
 
 typedef _HomeData = ({
   WorkDay? today,
+  bool locationRequired,
   Map<String, WorkDay> days,
   Map<String, List<RequestKind>> plans,
   List<Notice>? notices,
@@ -34,21 +35,24 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
     final months = [now, if (monday.month != now.month) monday];
     // 공지를 못 불러와도 출퇴근은 할 수 있어야 한다.
     final notices = api.notices(limit: 3).then<List<Notice>?>((page) => page.items, onError: (_) => null);
-    final results = await Future.wait<Object?>([api.today(), ...months.map(api.month)]);
+    final (todayRequest, monthRequests) = (api.today(), Future.wait(months.map(api.month)));
+    await Future.wait<Object?>([todayRequest, monthRequests]);
+    final (today, records) = (await todayRequest, await monthRequests);
     return (
       notices: await notices,
-      today: results.first as WorkDay?,
-      days: {for (final month in results.skip(1)) ...(month as MonthRecord).days},
-      plans: {for (final month in results.skip(1)) ...(month as MonthRecord).plans},
+      today: today.day,
+      locationRequired: today.locationRequired,
+      days: {for (final month in records) ...month.days},
+      plans: {for (final month in records) ...month.plans},
     );
   }
 
-  Future<void> _record({required bool checkIn, required Future<void> Function() reload}) async {
+  Future<void> _record({required bool checkIn, required bool withLocation, required Future<void> Function() reload}) async {
     final api = ApiScope.of(context);
     setState(() => _isBusy = true);
     String message;
     try {
-      checkIn ? await api.checkIn() : await api.checkOut();
+      checkIn ? await api.checkIn(withLocation: withLocation) : await api.checkOut();
       message = checkIn ? '출근 처리가 완료되었어요 🎉' : '퇴근 처리가 완료되었어요';
     } catch (error) {
       message = errorText(error);
@@ -60,7 +64,7 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
     showAppMessage(context, message);
   }
 
-  void _showConfirmSheet({required bool checkIn, required Future<void> Function() reload}) {
+  void _showConfirmSheet({required bool checkIn, bool withLocation = false, required Future<void> Function() reload}) {
     final action = checkIn ? '출근' : '퇴근';
     showModalBottomSheet<void>(
       context: context,
@@ -73,6 +77,10 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text('지금 $action할까요?', style: AppText.title.copyWith(fontSize: 22)),
+              if (withLocation) ...[
+                const SizedBox(height: 8),
+                Text('회사 근처인지 확인하려고 현재 위치를 한 번 사용해요. 위치는 저장하지 않아요.', style: AppText.body),
+              ],
               const SizedBox(height: 20),
               Row(
                 children: [
@@ -90,7 +98,7 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
                       color: checkIn ? AppColors.work : AppColors.select,
                       onPressed: () {
                         Navigator.pop(sheetContext);
-                        _record(checkIn: checkIn, reload: reload);
+                        _record(checkIn: checkIn, withLocation: withLocation, reload: reload);
                       },
                     ),
                   ),
@@ -165,7 +173,11 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
             _ when _isBusy => const AppButton('처리 중…', large: true, onPressed: null),
             WorkStatus.before => AppButton.primary(
               '출근하기',
-              onPressed: () => _showConfirmSheet(checkIn: true, reload: reload),
+              onPressed: () => _showConfirmSheet(
+                checkIn: true,
+                withLocation: data.locationRequired,
+                reload: reload,
+              ),
             ),
             WorkStatus.working => AppButton.primary(
               '퇴근하기',
