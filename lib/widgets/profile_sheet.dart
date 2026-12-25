@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/api.dart';
 import '../data/validation.dart';
+import '../screens/password_screen.dart';
 import '../theme/tokens.dart';
 import 'app_button.dart';
 import 'app_loader.dart';
@@ -63,6 +64,12 @@ class _ProfileSheetState extends State<_ProfileSheet> {
     }
   }
 
+  void _changePassword() {
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    navigator.push(MaterialPageRoute<void>(builder: (_) => const PasswordScreen()));
+  }
+
   void _logout() {
     final navigator = Navigator.of(context);
     _api.logout();
@@ -121,8 +128,11 @@ class _ProfileSheetState extends State<_ProfileSheet> {
                   _isBusy ? '저장 중…' : '저장하기',
                   onPressed: _isBusy ? null : _save,
                 )
-              else
+              else ...[
+                AppButton('비밀번호 변경', large: true, onPressed: _changePassword),
+                const SizedBox(height: 12),
                 AppButton('로그아웃', large: true, color: AppColors.absent, onPressed: _logout),
+              ],
             ],
           ),
         ),

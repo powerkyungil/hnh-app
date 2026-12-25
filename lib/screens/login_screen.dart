@@ -63,6 +63,20 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  void _showPasswordHelp() => showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('비밀번호를 잊으셨나요?', style: AppText.heading.copyWith(fontSize: 20)),
+          content: Text(
+            '사장님께 임시 비밀번호를 요청하세요. 사장님 앱의 직원 관리에서 만들 수 있고, 아이디도 함께 알 수 있어요.\n\n'
+            '사장님이 잊으셨다면 앱 관리자에게 문의해주세요.',
+            style: AppText.body,
+          ),
+          actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          actions: [AppButton('확인', color: AppColors.work, onPressed: () => Navigator.pop(ctx))],
+        ),
+      );
+
   @override
   void dispose() {
     _idController.dispose();
@@ -145,9 +159,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 children: [
                                   AppTextButton(
                                     '비밀번호 찾기',
-                                    onPressed: () {
-                                      // TODO: Find Password logic
-                                    },
+                                    onPressed: _showPasswordHelp,
                                   ),
                                   AppTextButton(
                                     '회원가입',
