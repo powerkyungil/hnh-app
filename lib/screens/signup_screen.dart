@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/api.dart';
+import '../data/gender.dart';
 import '../data/validation.dart';
 import '../theme/tokens.dart';
 import '../widgets/app_button.dart';
 import '../widgets/app_loader.dart';
 import '../widgets/app_parts.dart';
+import '../widgets/gender_picker.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -17,6 +19,7 @@ class SignupScreen extends StatefulWidget {
 class _SignupScreenState extends State<SignupScreen> {
   bool _isCeo = true; // Toggle between CEO (true) and Employee (false)
   
+  Gender? _gender;
   bool _isBusy = false;
 
   final TextEditingController _companyController = TextEditingController();
@@ -49,6 +52,7 @@ class _SignupScreenState extends State<SignupScreen> {
     }
     if (_passwordController.text.length < 8) return '비밀번호는 8자 이상 입력해주세요.';
     if (_nameController.text.trim().isEmpty) return '이름을 입력해주세요.';
+    if (_gender == null) return '성별을 선택해주세요.';
     if (_phoneController.text.trim().isEmpty) return '연락처를 입력해주세요.';
     if (!isValidPhone(_phoneController.text)) return '연락처를 확인해주세요.';
     if (email.isNotEmpty && !isValidEmail(email)) return '이메일 주소를 확인해주세요.';
@@ -75,6 +79,7 @@ class _SignupScreenState extends State<SignupScreen> {
         'loginId': _idController.text,
         'password': _passwordController.text,
         'name': _nameController.text.trim(),
+        'gender': _gender!.name,
         'phone': _phoneController.text,
         if (email.isNotEmpty) 'email': email,
       });
@@ -146,6 +151,8 @@ class _SignupScreenState extends State<SignupScreen> {
           ),
           const SizedBox(height: 14),
           AppField(label: '이름', hint: '이름', controller: _nameController),
+          const SizedBox(height: 14),
+          GenderPicker(value: _gender, onChanged: (gender) => setState(() => _gender = gender)),
           const SizedBox(height: 14),
           AppField(
             label: '연락처',

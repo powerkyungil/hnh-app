@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/api.dart';
+import '../data/gender.dart';
 import '../data/validation.dart';
 import '../screens/password_screen.dart';
 import '../theme/tokens.dart';
 import 'app_button.dart';
 import 'app_loader.dart';
 import 'app_parts.dart';
+import 'gender_picker.dart';
 
 /// 내 정보 확인, 수정, 로그아웃
 void showProfileSheet(BuildContext context) {
@@ -29,6 +31,7 @@ class _ProfileSheetState extends State<_ProfileSheet> {
   late CurrentUser _user = _api.user!;
   late final _phone = TextEditingController(text: _user.phone);
   late final _email = TextEditingController(text: _user.email);
+  late Gender? _gender = _user.gender;
   bool _isEditing = false;
   bool _isBusy = false;
   String? _problem;
@@ -51,7 +54,7 @@ class _ProfileSheetState extends State<_ProfileSheet> {
       _problem = null;
     });
     try {
-      await _api.updateProfile(phone: _phone.text, email: email);
+      await _api.updateProfile(phone: _phone.text, email: email, gender: _gender);
       if (!mounted) return;
       setState(() {
         _user = _api.user!;
@@ -102,6 +105,8 @@ class _ProfileSheetState extends State<_ProfileSheet> {
               AppInfoRow('가입일', _user.joinedOn),
               if (_isEditing) ...[
                 const SizedBox(height: 8),
+                GenderPicker(value: _gender, onChanged: (gender) => setState(() => _gender = gender)),
+                const SizedBox(height: 14),
                 AppField(
                   label: '연락처',
                   controller: _phone,
@@ -115,6 +120,7 @@ class _ProfileSheetState extends State<_ProfileSheet> {
                   keyboardType: TextInputType.emailAddress,
                 ),
               ] else ...[
+                AppInfoRow('성별', _user.gender?.label ?? '-'),
                 AppInfoRow('연락처', _user.phone),
                 AppInfoRow('이메일', _user.email ?? '-'),
               ],

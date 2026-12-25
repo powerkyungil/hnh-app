@@ -10,6 +10,7 @@ import '../../widgets/app_loader.dart';
 import '../../widgets/app_parts.dart';
 import '../../widgets/clock_widget.dart';
 import '../../widgets/iso/office_scene.dart';
+import '../../widgets/iso/person.dart';
 import 'check_in_sheet.dart';
 
 typedef _HomeData = ({
@@ -170,7 +171,12 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
             ],
           ),
           const SizedBox(height: 8),
-          OfficeScene(status: status),
+          ValueListenableBuilder(
+            valueListenable: ApiScope.of(context).currentUser,
+            builder: (_, user, _) => user == null
+                ? const SizedBox.shrink()
+                : OfficeScene(status: status, look: PersonLook.of(user.id, user.gender, now)),
+          ),
           const SizedBox(height: 14),
           switch (status) {
             _ when _isBusy => const AppButton('처리 중…', large: true, onPressed: null),

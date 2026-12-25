@@ -3,11 +3,13 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../data/attendance.dart';
 import '../app_icon.dart';
 import 'iso.dart';
+import 'person.dart';
 
 /// 근무 상태에 따라 사람 위치, 창밖, 문, 화면이 바뀌는 사무실 그림
 class OfficeScene extends StatelessWidget {
   final WorkStatus status;
-  const OfficeScene({super.key, required this.status});
+  final PersonLook look;
+  const OfficeScene({super.key, required this.status, required this.look});
 
   String get _label => switch (status) {
         WorkStatus.before => '직원이 사무실 문 앞에 서 있는 그림',
@@ -39,18 +41,18 @@ class OfficeScene extends StatelessWidget {
         '${iso.wallX(0, 1.5, 3, 1, 2.1, window)}'
         '${iso.wallX(0, 3, 4.5, 1, 2.1, window)}'
         // 문
-        '${iso.wallY(0, 2, 4, 0, 2, door)}'
+        '${iso.wallY(0, 2, 4, 0, 2.3, door)}'
         '<path d="M${Iso.n(knob.dx)} ${Iso.n(knob.dy)}v5" fill="none" stroke-width="2.5"/>'
         // 벽시계
         '<ellipse cx="${Iso.n(clock.dx)}" cy="${Iso.n(clock.dy)}" rx="7" ry="9" fill="${svgColor(IsoShade.room.top)}"/>'
         '<path d="M${Iso.n(clock.dx)} ${Iso.n(clock.dy - 5)}v5l3 3" fill="none"/>'
         // 문 앞의 사람은 책상보다 뒤에 있다
-        '${working ? '' : iso.person(2.7, 1.5, 1)}'
+        '${working ? '' : personSvg(status == WorkStatus.done ? PersonPose.leaving : PersonPose.arriving, look, iso.at(3.05, 1.9), .6)}'
         // 책상과 노트북
         '${iso.box(.8, 2.5, 2.2, 5, 0, 1, IsoShade.wait)}'
         '${iso.wallX(1.2, 3.2, 4.4, 1, 1.77, screen)}'
         '${iso.flat(1.2, 3.2, 2, 4.4, 1, IsoShade.room.top)}'
-        '${working ? iso.person(3.2, 3.7, 1) : ''}'
+        '${working ? personSvg(PersonPose.sitting, look, iso.at(3.15, 4.1), .6) : ''}'
         // 사물함
         '${iso.box(4.5, 1.6, 5.1, 2.2, 0, 1.6, IsoShade.work)}'
         '</svg>';

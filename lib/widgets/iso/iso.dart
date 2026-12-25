@@ -34,17 +34,6 @@ class Iso {
       wallX(x2, y1, y2, z1, z2, c.right) +
       flat(x1, y1, x2, y2, z2, c.top);
 
-  String person(double x, double y, double scale) {
-    final p = at(x, y);
-    final shirt = svgColor(IsoShade.work.left);
-    final skin = svgColor(IsoShade.wait.top);
-    final hair = svgColor(IsoShade.outline);
-    return '<g transform="translate(${n(p.dx)} ${n(p.dy)}) scale(${n(scale)})">'
-        '<path d="M-10 -2V-18A10 10 0 0 1 10 -18V-2A10 5.5 0 0 1 -10 -2Z" fill="$shirt"/>'
-        '<circle cx="0" cy="-34" r="8.5" fill="$skin"/>'
-        '<path d="M-8.5 -35A8.5 8.5 0 0 1 8.5 -35Q3 -37 0 -40Q-3 -36 -8.5 -35Z" fill="$hair"/></g>';
-  }
-
   static String n(double v) => v.toStringAsFixed(1);
 }
 

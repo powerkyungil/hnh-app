@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart' hide Page;
 import 'package:http/http.dart' as http;
 import 'attendance.dart';
 import 'employee.dart';
+import 'gender.dart';
 import 'location.dart';
 import 'notice.dart';
 import 'page.dart';
@@ -28,10 +29,12 @@ class ApiException implements Exception {
 }
 
 class CurrentUser {
+  final int id;
   final bool isCeo;
   final String name;
   final String phone;
   final String? email;
+  final Gender? gender;
   final String joinedOn;
   final String company;
 
@@ -39,10 +42,12 @@ class CurrentUser {
   final bool mustChangePassword;
 
   CurrentUser.fromJson(Map<String, dynamic> json)
-      : isCeo = json['role'] == 'ceo',
+      : id = json['id'] as int,
+        isCeo = json['role'] == 'ceo',
         name = json['name'] as String,
         phone = json['phone'] as String,
         email = json['email'] as String?,
+        gender = Gender.parse(json['gender']),
         joinedOn = json['joinedOn'] as String,
         company = (json['company'] as Map<String, dynamic>)['name'] as String,
         mustChangePassword = json['mustChangePassword'] as bool;
@@ -60,7 +65,10 @@ class Api {
   /// 현재 위치 확인. 테스트에서만 바꾼다.
   final Future<CurrentLocation> Function() locate;
 
-  CurrentUser? user;
+  /// 내 정보가 바뀌면 화면도 바로 바뀌도록 알린다.
+  final currentUser = ValueNotifier<CurrentUser?>(null);
+  CurrentUser? get user => currentUser.value;
+  set user(CurrentUser? value) => currentUser.value = value;
 
   /// 로그인이 만료됐을 때 불린다.
   VoidCallback? onSessionExpired;
@@ -127,9 +135,13 @@ class Api {
     }
   }
 
-  Future<void> updateProfile({required String phone, required String email}) async {
+  Future<void> updateProfile({required String phone, required String email, Gender? gender}) async {
     user = CurrentUser.fromJson(
-      await _send('PATCH', '/me', body: {'phone': phone, 'email': email.isEmpty ? null : email}),
+      await _send('PATCH', '/me', body: {
+        'phone': phone,
+        'email': email.isEmpty ? null : email,
+        'gender': ?gender?.name,
+      }),
     );
   }
 
