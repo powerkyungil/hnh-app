@@ -127,7 +127,7 @@ class FakeServer {
           }
         ),
       'POST /company/employees/1/password-reset' => (200, {'loginId': 'hong1', 'temporaryPassword': 'abcde23456'}),
-      'GET /attendance/today' => (200, {'attendance': today, 'locationRequired': workplace != null}),
+      'GET /attendance/today' => (200, {'attendance': today, 'workplace': workplace}),
       'POST /attendance/check-in' when tooFar =>
         (403, _error('TOO_FAR', '회사에서 약 320m 떨어져 있습니다. 100m 안에서 출근해주세요.')),
       'POST /attendance/check-in' => (201, today = day(dateKey(koreaNow()), 'working')),
@@ -305,36 +305,44 @@ void main() {
     expect(find.text('오늘 근무 완료'), findsOneWidget);
   });
 
-  testWidgets('회사 위치가 있으면 현재 위치를 보내고, 멀면 출근되지 않는다', (tester) async {
-    final server = FakeServer('employee')
-      ..workplace = {'latitude': 37.5, 'longitude': 127, 'radius': 100}
-      ..tooFar = true;
+  testWidgets('회사 위치가 있으면 거리를 확인하고 범위 안에서만 출근한다', (tester) async {
+    final server = FakeServer('employee')..workplace = {'latitude': 37.5, 'longitude': 127, 'radius': 100};
+    var latitude = 37.503;
+    var accuracy = 12.5;
     Object? problem = const ApiException('LOCATION', '위치 권한을 허용해야 해요.');
     await open(tester, server, locate: () async {
       if (problem != null) throw problem;
-      return (latitude: 37.503, longitude: 127.0, accuracy: 12.5);
+      return (latitude: latitude, longitude: 127.0, accuracy: accuracy);
     });
     await login(tester);
+    await tapText(tester, find.text('출근하기'));
+    expect(find.text('위치 권한을 허용해야 해요.'), findsOneWidget);
+    expect(find.textContaining('저장하지 않아요.'), findsOneWidget);
 
-    Future<void> press(String message) async {
-      await tapText(tester, find.text('출근하기'));
-      expect(find.textContaining('위치는 저장하지 않아요.'), findsOneWidget);
-      await tapText(tester, find.text('출근하기').last);
-      expect(find.text(message), findsOneWidget);
-      await waitForMessage(tester);
-    }
-
-    await press('위치 권한을 허용해야 해요.');
-    expect(server.requests, isNot(contains('POST /attendance/check-in')));
     problem = null;
-    await press('회사에서 약 320m 떨어져 있습니다. 100m 안에서 출근해주세요.');
+    await tapText(tester, find.text('다시 확인'));
+    expect(find.text('회사에서 약 334m 떨어져 있어요. 100m 안에서 출근할 수 있어요.'), findsOneWidget);
+    latitude = 37.5005;
+    accuracy = 1500;
+    await tapText(tester, find.text('다시 확인'));
+    expect(find.textContaining('위치가 정확하지 않아요.'), findsOneWidget);
+    accuracy = 12.5;
+    await tapText(tester, find.text('다시 확인'));
+    expect(find.text('회사에서 약 56m 거리예요. 출근할 수 있어요.'), findsOneWidget);
+
+    // 앱에서는 가까워도 서버가 거절하면 출근되지 않는다
+    server.tooFar = true;
+    await tapText(tester, find.text('출근하기').last);
+    expect(find.text('회사에서 약 320m 떨어져 있습니다. 100m 안에서 출근해주세요.'), findsOneWidget);
     expect(server.bodies['POST /attendance/check-in'], {
-      'location': {'latitude': 37.503, 'longitude': 127.0, 'accuracy': 12.5},
+      'location': {'latitude': 37.5005, 'longitude': 127.0, 'accuracy': 12.5},
     });
-    await scrollTo(tester, find.text('출근 전'), -100);
-    expect(find.text('출근 전'), findsOneWidget);
+    await waitForMessage(tester);
     server.tooFar = false;
-    await press('출근 처리가 완료되었어요 🎉');
+    await scrollTo(tester, find.text('출근 전'), -100);
+    await tapText(tester, find.text('출근하기'));
+    await tapText(tester, find.text('출근하기').last);
+    await waitForMessage(tester);
     await scrollTo(tester, find.text('근무 중'), -100);
     expect(find.text('근무 중'), findsOneWidget);
   });

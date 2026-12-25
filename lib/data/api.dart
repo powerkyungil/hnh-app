@@ -139,27 +139,33 @@ class Api {
     );
   }
 
-  Future<({WorkDay? day, bool locationRequired})> today() async {
+  /// workplace가 있으면 그 거리 안에서만 출근할 수 있다.
+  Future<({WorkDay? day, Workplace? workplace})> today() async {
     final result = await _send('GET', '/attendance/today');
     final day = result['attendance'];
     return (
       day: day == null ? null : WorkDay.fromJson(day as Map<String, dynamic>),
-      locationRequired: result['locationRequired'] as bool,
+      workplace: _workplace(result['workplace']),
     );
   }
 
-  /// 거리는 서버가 확인한다. [withLocation]이면 현재 위치를 함께 보낸다.
-  Future<void> checkIn({required bool withLocation}) async {
-    final location = withLocation ? await locate() : null;
-    await _send('POST', '/attendance/check-in', body: {
-      if (location != null)
-        'location': {
-          'latitude': location.latitude,
-          'longitude': location.longitude,
-          'accuracy': location.accuracy,
-        },
-    });
-  }
+  static Workplace? _workplace(Object? json) => json is Map<String, dynamic>
+      ? (
+          latitude: (json['latitude'] as num).toDouble(),
+          longitude: (json['longitude'] as num).toDouble(),
+          radius: json['radius'] as int,
+        )
+      : null;
+
+  /// 거리는 서버가 확인한다.
+  Future<void> checkIn([CurrentLocation? location]) => _send('POST', '/attendance/check-in', body: {
+        if (location != null)
+          'location': {
+            'latitude': location.latitude,
+            'longitude': location.longitude,
+            'accuracy': location.accuracy,
+          },
+      });
 
   Future<void> checkOut() => _send('POST', '/attendance/check-out');
 
@@ -169,17 +175,7 @@ class Api {
 
   Future<({String code, Workplace? workplace})> company() async {
     final result = await _send('GET', '/company');
-    final place = result['workplace'] as Map<String, dynamic>?;
-    return (
-      code: result['code'] as String,
-      workplace: place == null
-          ? null
-          : (
-              latitude: (place['latitude'] as num).toDouble(),
-              longitude: (place['longitude'] as num).toDouble(),
-              radius: place['radius'] as int,
-            ),
-    );
+    return (code: result['code'] as String, workplace: _workplace(result['workplace']));
   }
 
   /// null이면 위치 제한을 끈다.

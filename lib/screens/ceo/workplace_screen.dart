@@ -5,6 +5,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_loader.dart';
 import '../../widgets/app_parts.dart';
+import '../../widgets/workplace_map.dart';
 
 /// 직원이 출근할 수 있는 위치와 거리 설정
 class WorkplaceScreen extends StatefulWidget {
@@ -18,7 +19,8 @@ class _WorkplaceScreenState extends State<WorkplaceScreen> {
   static const _distances = [50, 100, 200, 300, 500, 1000];
 
   /// 아직 저장하지 않은 값
-  CurrentLocation? _found;
+  ({double latitude, double longitude})? _place;
+  String? _hint;
   int? _radius;
   bool _isBusy = false;
 
@@ -39,7 +41,10 @@ class _WorkplaceScreenState extends State<WorkplaceScreen> {
         if (found.accuracy > 100) {
           return showAppMessage(context, "위치가 정확하지 않아요. '정확한 위치'를 켜고 다시 시도해주세요.");
         }
-        setState(() => _found = found);
+        setState(() {
+          _place = (latitude: found.latitude, longitude: found.longitude);
+          _hint = '현재 위치를 찾았어요. 오차는 약 ${found.accuracy.ceil()}m예요.';
+        });
       });
 
   Future<void> _save(Workplace? workplace) => _run((api) async {
@@ -59,10 +64,10 @@ class _WorkplaceScreenState extends State<WorkplaceScreen> {
       );
 
   Widget _content(Workplace? saved) {
-    final found = _found;
+    final place = _place;
     final radius = _radius ?? saved?.radius ?? 100;
-    final Workplace? next = found != null
-        ? (latitude: found.latitude, longitude: found.longitude, radius: radius)
+    final Workplace? next = place != null
+        ? (latitude: place.latitude, longitude: place.longitude, radius: radius)
         : saved == null
             ? null
             : (latitude: saved.latitude, longitude: saved.longitude, radius: radius);
@@ -75,22 +80,24 @@ class _WorkplaceScreenState extends State<WorkplaceScreen> {
         Text('회사 위치', style: AppText.heading),
         const SizedBox(height: 6),
         Text(
-          found != null
-              ? '현재 위치를 찾았어요. 오차는 약 ${found.accuracy.ceil()}m예요. 저장하면 회사 위치가 돼요.'
-              : saved != null
+          _hint ??
+              (saved != null
                   ? '회사 위치가 정해져 있어요.'
-                  : '아직 정하지 않아서 어디서나 출근할 수 있어요.',
+                  : '아직 정하지 않아서 어디서나 출근할 수 있어요.'),
           style: AppText.body,
         ),
-        if (next != null)
-          Text(
-            '${next.latitude.toStringAsFixed(5)}, ${next.longitude.toStringAsFixed(5)}',
-            style: AppText.mono(14, color: AppColors.inkSoft),
-          ),
         const SizedBox(height: 12),
-        AppButton('현재 위치를 회사로 지정', large: true, onPressed: _isBusy ? null : _find),
+        if (next != null)
+          WorkplaceMap(
+            workplace: next,
+            onMoved: (latitude, longitude) => setState(() {
+              _place = (latitude: latitude, longitude: longitude);
+              _hint = '지도 가운데를 회사로 정했어요. 저장하면 적용돼요.';
+            }),
+          ),
+        AppButton(next == null ? '현재 위치를 회사로 지정' : '현재 위치로 옮기기', large: true, onPressed: _isBusy ? null : _find),
         const SizedBox(height: 8),
-        Text('회사 안에서 눌러주세요.', style: AppText.caption),
+        Text('회사 안에서 누르거나, 지도를 움직여 동그라미를 회사에 맞춰주세요.', style: AppText.caption),
         const SizedBox(height: 24),
         Text('출근할 수 있는 거리', style: AppText.heading),
         const SizedBox(height: 10),
