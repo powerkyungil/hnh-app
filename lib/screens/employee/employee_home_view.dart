@@ -1,0 +1,276 @@
+import 'package:flutter/material.dart';
+import '../../data/attendance.dart';
+import '../../theme/tokens.dart';
+import '../../widgets/app_button.dart';
+import '../../widgets/app_parts.dart';
+import '../../widgets/clock_widget.dart';
+import '../../widgets/iso/office_scene.dart';
+
+class EmployeeHomeView extends StatefulWidget {
+  final Attendance attendance;
+  const EmployeeHomeView({super.key, required this.attendance});
+
+  @override
+  State<EmployeeHomeView> createState() => _EmployeeHomeViewState();
+}
+
+class _EmployeeHomeViewState extends State<EmployeeHomeView> {
+  String? _expandedNoticeId;
+
+  final List<Map<String, String>> _recentNotices = [
+    {
+      'id': 'home_notice_0',
+      'title': '이번주 금요일 단축근무 안내',
+      'date': '2023-10-27',
+      'content': '이번주 금요일은 회사 창립기념일로 인해 단축근무가 실시됩니다. 오후 3시 이후 자유롭게 퇴근하시면 됩니다.',
+    },
+    {
+      'id': 'home_notice_1',
+      'title': '11월 워크샵 일정 안내',
+      'date': '2023-10-25',
+      'content': '11월 10일~11일 양일간 팀 워크샵이 진행될 예정입니다. 장소 및 세부일정은 추후 공지드리겠습니다.',
+    },
+    {
+      'id': 'home_notice_2',
+      'title': '사내 주차장 이용 안내',
+      'date': '2023-10-23',
+      'content': '지하 2층 주차장 공사로 인해 11월 한 달간 지하 1층만 이용 가능합니다. 외부 주차장 이용 시 주차비를 지원합니다.',
+    },
+  ];
+
+  void _showConfirmSheet({required bool checkIn}) {
+    final action = checkIn ? '출근' : '퇴근';
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppSizes.page),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('지금 $action할까요?', style: AppText.title.copyWith(fontSize: 22)),
+              const SizedBox(height: 16),
+              // Map Placeholder
+              Container(
+                height: 160,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(AppSizes.panelRadius),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: Text('카카오맵 영역 (추후 연동)', style: AppText.caption),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: AppButton(
+                      '취소',
+                      large: true,
+                      onPressed: () => Navigator.pop(sheetContext),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: AppButton.primary(
+                      '$action하기',
+                      color: checkIn ? AppColors.work : AppColors.select,
+                      onPressed: () {
+                        Navigator.pop(sheetContext);
+                        setState(() {
+                          final now = DateTime.now();
+                          checkIn
+                              ? widget.attendance.checkIn(now)
+                              : widget.attendance.checkOut(now);
+                        });
+                        showAppMessage(
+                          context,
+                          checkIn ? '출근 처리가 완료되었어요 🎉' : '퇴근 처리가 완료되었어요',
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ClockWidget(
+        builder: (context, now) {
+          final status = widget.attendance.status(now);
+          final today = widget.attendance.current(now);
+          final (badge, badgeColor) = switch (status) {
+            WorkStatus.before => ('출근 전', AppColors.wait),
+            WorkStatus.working => ('근무 중', AppColors.work),
+            WorkStatus.done => ('퇴근 완료', AppColors.select),
+          };
+          final hint = switch (status) {
+            WorkStatus.before => '출근하면 근무 시간이 기록돼요',
+            WorkStatus.working =>
+              '${clockText(today!.start)}에 출근했어요. 지금까지 ${hoursSentence(today.worked(now))} 근무',
+            WorkStatus.done => '오늘도 수고하셨어요. ${hoursSentence(today!.worked(now))} 근무했어요',
+          };
+
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(AppSizes.page, 4, AppSizes.page, 28),
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${now.month}월 ${now.day}일 ${weekdayOf(now)}요일', style: AppText.caption),
+                        Text(clockText(now), style: AppText.mono(52).copyWith(height: 1.15)),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: AppBadge(badge, color: badgeColor),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              OfficeScene(status: status),
+              const SizedBox(height: 14),
+              switch (status) {
+                WorkStatus.before => AppButton.primary(
+                    '출근하기',
+                    onPressed: () => _showConfirmSheet(checkIn: true),
+                  ),
+                WorkStatus.working => AppButton.primary(
+                    '퇴근하기',
+                    color: AppColors.select,
+                    onPressed: () => _showConfirmSheet(checkIn: false),
+                  ),
+                WorkStatus.done => const AppButton('오늘 근무 완료', large: true, onPressed: null),
+              },
+              const SizedBox(height: 14),
+              Semantics(
+                liveRegion: true,
+                child: Text(hint, textAlign: TextAlign.center, style: AppText.caption),
+              ),
+              const SizedBox(height: 14),
+              _WeekSummary(attendance: widget.attendance, today: today, now: now),
+              const SizedBox(height: 28),
+              Text('최근 공지사항', style: AppText.heading),
+              const SizedBox(height: 10),
+              for (final notice in _recentNotices)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: AppExpandable(
+                    title: notice['title']!,
+                    subtitle: notice['date']!,
+                    monoSubtitle: true,
+                    expanded: _expandedNoticeId == notice['id'],
+                    onToggle: () => setState(() {
+                      _expandedNoticeId = _expandedNoticeId == notice['id'] ? null : notice['id'];
+                    }),
+                    details: [Text(notice['content']!, style: AppText.body)],
+                  ),
+                ),
+            ],
+          );
+        },
+      );
+}
+
+/// 출근, 퇴근, 이번 주 시간과 요일별 막대
+class _WeekSummary extends StatelessWidget {
+  final Attendance attendance;
+  final WorkDay? today;
+  final DateTime now;
+  const _WeekSummary({required this.attendance, required this.today, required this.now});
+
+  @override
+  Widget build(BuildContext context) {
+    final week = [
+      for (var i = 1; i <= 7; i++) DateTime(now.year, now.month, now.day - now.weekday + i),
+    ];
+    final hours = [for (final d in week) attendance.dayOf(d, now)?.worked(now)];
+    final total = hours.whereType<Duration>().fold(Duration.zero, (a, b) => a + b);
+
+    return Column(
+      children: [
+        AppPanel(
+          padding: EdgeInsets.zero,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _stat('출근', clockText(today?.start)),
+                const VerticalDivider(width: 1, color: AppColors.line),
+                _stat('퇴근', clockText(today?.end)),
+                const VerticalDivider(width: 1, color: AppColors.line),
+                _stat('이번 주', hoursText(total)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (var i = 0; i < 7; i++)
+              // 주말은 기록이 있을 때만 보여준다
+              if (i < 5 || hours[i] != null) ...[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(child: _bar(week[i], hours[i])),
+              ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _stat(String title, String value) => Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: AppText.caption.copyWith(fontSize: 13)),
+              const SizedBox(height: 2),
+              Text(value, style: AppText.mono(19)),
+            ],
+          ),
+        ),
+      );
+
+  Widget _bar(DateTime day, Duration? worked) {
+    final isToday = sameDay(day, now);
+    final name = isToday ? '오늘' : weekdayOf(day);
+    return Semantics(
+      label: '$name ${worked == null ? '기록 없음' : hoursSentence(worked)}',
+      excludeSemantics: true,
+      child: Column(
+        children: [
+          Text(worked == null ? '' : hoursText(worked), style: AppText.mono(13)),
+          const SizedBox(height: 4),
+          Container(
+            height: worked == null ? 8 : (worked.inMinutes / 8).clamp(8, 76).toDouble(),
+            decoration: BoxDecoration(
+              color: worked == null
+                  ? AppColors.panel
+                  : (isToday ? AppColors.select : AppColors.work),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: AppColors.line),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(name, style: AppText.caption.copyWith(fontSize: 13)),
+        ],
+      ),
+    );
+  }
+}

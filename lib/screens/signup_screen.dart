@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../theme/tokens.dart';
+import '../widgets/app_button.dart';
+import '../widgets/app_parts.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -39,173 +42,71 @@ class _SignupScreenState extends State<SignupScreen> {
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('가입이 완료되었습니다.'), behavior: SnackBarBehavior.floating),
-    );
+    showAppMessage(context, '가입이 완료되었습니다.');
     Navigator.pop(context);
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-    );
+    showAppMessage(context, message);
   }
 
-  Widget _buildTextField({
-    required String hintText,
-    required TextEditingController controller,
-    List<TextInputFormatter>? inputFormatters,
-    TextInputType? keyboardType,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: TextField(
-        controller: controller,
-        inputFormatters: inputFormatters,
-        keyboardType: keyboardType,
-        style: const TextStyle(fontSize: 16, color: Color(0xFF191F28), fontWeight: FontWeight.w500),
-        decoration: InputDecoration(
-          hintText: hintText,
-          hintStyle: const TextStyle(color: Color(0xFF8B95A1), fontSize: 16),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          border: InputBorder.none,
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: Color(0xFF34C759), width: 2),
-          ),
-        ),
+  Widget _roleButton(String label, bool isCeo) {
+    final selected = _isCeo == isCeo;
+    return Expanded(
+      child: AppPressable(
+        onPressed: () => setState(() => _isCeo = isCeo),
+        selected: selected,
+        strong: selected,
+        shadow: selected,
+        color: selected ? AppColors.select : AppColors.panel,
+        minHeight: 56,
+        child: Text(label, style: AppText.button),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('회원가입'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return FormScaffold(
+      title: '회원가입',
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(AppSizes.page, 12, AppSizes.page, 28),
+        children: [
+          Text('환영합니다!\n역할을 선택하고 가입을 진행해주세요.', style: AppText.heading.copyWith(fontSize: 19)),
+          const SizedBox(height: 20),
+          Row(
             children: [
-              const Text(
-                '환영합니다!\n역할을 선택하고 가입을 진행해주세요.',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF191F28),
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 32),
-              
-              // Role Selection
-              Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => setState(() => _isCeo = true),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        decoration: BoxDecoration(
-                          color: _isCeo ? const Color(0xFF34C759) : Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: _isCeo ? const Color(0xFF34C759) : const Color(0xFFD1D6DB), width: 1.5),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          '사장님',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: _isCeo ? FontWeight.w700 : FontWeight.w600,
-                            color: _isCeo ? Colors.white : const Color(0xFF8B95A1),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => setState(() => _isCeo = false),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        decoration: BoxDecoration(
-                          color: !_isCeo ? const Color(0xFF34C759) : Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: !_isCeo ? const Color(0xFF34C759) : const Color(0xFFD1D6DB), width: 1.5),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          '직원',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: !_isCeo ? FontWeight.w700 : FontWeight.w600,
-                            color: !_isCeo ? Colors.white : const Color(0xFF8B95A1),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 32),
-              
-              const Text('기본 정보', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF4E5968))),
-              const SizedBox(height: 12),
-
-              if (!_isCeo) ...[
-                _buildTextField(hintText: '회사 코드', controller: _codeController),
-                const SizedBox(height: 12),
-              ],
-              
-              _buildTextField(hintText: '이름', controller: _nameController),
-              const SizedBox(height: 12),
-              _buildTextField(
-                hintText: '연락처 (숫자만 입력)',
-                controller: _phoneController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              ),
-              const SizedBox(height: 12),
-              _buildTextField(
-                hintText: '이메일 주소',
-                controller: _emailController,
-                keyboardType: TextInputType.emailAddress,
-              ),
-              
-              const SizedBox(height: 48),
-              SizedBox(
-                width: double.infinity,
-                height: 56,
-                child: ElevatedButton(
-                  onPressed: _signup,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF34C759),
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                  child: const Text(
-                    '가입 완료하기',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
+              _roleButton('사장님', true),
+              const SizedBox(width: 12),
+              _roleButton('직원', false),
             ],
           ),
-        ),
+          const SizedBox(height: 28),
+          Text('기본 정보', style: AppText.heading),
+          const SizedBox(height: 12),
+          if (!_isCeo) ...[
+            AppField(label: '회사 코드', hint: '회사 코드', controller: _codeController),
+            const SizedBox(height: 14),
+          ],
+          AppField(label: '이름', hint: '이름', controller: _nameController),
+          const SizedBox(height: 14),
+          AppField(
+            label: '연락처',
+            hint: '연락처 (숫자만 입력)',
+            controller: _phoneController,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          ),
+          const SizedBox(height: 14),
+          AppField(
+            label: '이메일',
+            hint: '이메일 주소',
+            controller: _emailController,
+            keyboardType: TextInputType.emailAddress,
+          ),
+          const SizedBox(height: 32),
+          AppButton.primary('가입 완료하기', onPressed: _signup),
+        ],
       ),
     );
   }
