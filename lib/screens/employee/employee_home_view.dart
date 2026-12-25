@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../data/api.dart';
 import '../../data/attendance.dart';
+import '../../data/location.dart';
 import '../../data/notice.dart';
 import '../../data/work_request.dart';
 import '../../theme/tokens.dart';
@@ -9,10 +10,11 @@ import '../../widgets/app_loader.dart';
 import '../../widgets/app_parts.dart';
 import '../../widgets/clock_widget.dart';
 import '../../widgets/iso/office_scene.dart';
+import 'check_in_sheet.dart';
 
 typedef _HomeData = ({
   WorkDay? today,
-  bool locationRequired,
+  Workplace? workplace,
   Map<String, WorkDay> days,
   Map<String, List<RequestKind>> plans,
   List<Notice>? notices,
@@ -41,18 +43,18 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
     return (
       notices: await notices,
       today: today.day,
-      locationRequired: today.locationRequired,
+      workplace: today.workplace,
       days: {for (final month in records) ...month.days},
       plans: {for (final month in records) ...month.plans},
     );
   }
 
-  Future<void> _record({required bool checkIn, required bool withLocation, required Future<void> Function() reload}) async {
+  Future<void> _record({required bool checkIn, CurrentLocation? location, required Future<void> Function() reload}) async {
     final api = ApiScope.of(context);
     setState(() => _isBusy = true);
     String message;
     try {
-      checkIn ? await api.checkIn(withLocation: withLocation) : await api.checkOut();
+      checkIn ? await api.checkIn(location) : await api.checkOut();
       message = checkIn ? '출근 처리가 완료되었어요 🎉' : '퇴근 처리가 완료되었어요';
     } catch (error) {
       message = errorText(error);
@@ -64,7 +66,12 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
     showAppMessage(context, message);
   }
 
-  void _showConfirmSheet({required bool checkIn, bool withLocation = false, required Future<void> Function() reload}) {
+  Future<void> _checkInNear(Workplace workplace, Future<void> Function() reload) async {
+    final location = await showCheckInSheet(context, workplace);
+    if (location != null && mounted) await _record(checkIn: true, location: location, reload: reload);
+  }
+
+  void _showConfirmSheet({required bool checkIn, required Future<void> Function() reload}) {
     final action = checkIn ? '출근' : '퇴근';
     showModalBottomSheet<void>(
       context: context,
@@ -77,10 +84,6 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text('지금 $action할까요?', style: AppText.title.copyWith(fontSize: 22)),
-              if (withLocation) ...[
-                const SizedBox(height: 8),
-                Text('회사 근처인지 확인하려고 현재 위치를 한 번 사용해요. 위치는 저장하지 않아요.', style: AppText.body),
-              ],
               const SizedBox(height: 20),
               Row(
                 children: [
@@ -98,7 +101,7 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
                       color: checkIn ? AppColors.work : AppColors.select,
                       onPressed: () {
                         Navigator.pop(sheetContext);
-                        _record(checkIn: checkIn, withLocation: withLocation, reload: reload);
+                        _record(checkIn: checkIn, reload: reload);
                       },
                     ),
                   ),
@@ -173,11 +176,10 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
             _ when _isBusy => const AppButton('처리 중…', large: true, onPressed: null),
             WorkStatus.before => AppButton.primary(
               '출근하기',
-              onPressed: () => _showConfirmSheet(
-                checkIn: true,
-                withLocation: data.locationRequired,
-                reload: reload,
-              ),
+              onPressed: () => switch (data.workplace) {
+                final workplace? => _checkInNear(workplace, reload),
+                null => _showConfirmSheet(checkIn: true, reload: reload),
+              },
             ),
             WorkStatus.working => AppButton.primary(
               '퇴근하기',

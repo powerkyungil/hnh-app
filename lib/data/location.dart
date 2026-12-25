@@ -1,4 +1,4 @@
-import 'dart:async';
+import 'dart:math';
 import 'package:geolocator/geolocator.dart';
 import 'api.dart';
 
@@ -35,4 +35,16 @@ Future<CurrentLocation> findCurrentLocation() async {
   } catch (_) {
     throw _problem('현재 위치를 찾지 못했어요. 창가나 밖에서 다시 시도해주세요.');
   }
+}
+
+/// 앱에서 미리 보여주는 안내. 서버도 같은 기준으로 다시 확인한다.
+({bool isNear, String message}) checkDistance(Workplace place, CurrentLocation me) {
+  if (me.accuracy > max(place.radius, 100)) {
+    return (isNear: false, message: "위치가 정확하지 않아요. 휴대폰에서 '정확한 위치'를 켜고 다시 확인해주세요.");
+  }
+  final distance = Geolocator.distanceBetween(place.latitude, place.longitude, me.latitude, me.longitude);
+  final text = distance < 1000 ? '${distance.ceil()}m' : '${(distance / 1000).toStringAsFixed(1)}km';
+  return distance <= place.radius
+      ? (isNear: true, message: '회사에서 약 $text 거리예요. 출근할 수 있어요.')
+      : (isNear: false, message: '회사에서 약 $text 떨어져 있어요. ${place.radius}m 안에서 출근할 수 있어요.');
 }
