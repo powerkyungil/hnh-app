@@ -34,7 +34,25 @@ class FakeServer {
     for (var i = 1; i <= 10; i++) {'id': i, 'name': '직원 $i'},
   ];
 
+  List<Map<String, dynamic>> notices = [
+    for (var i = 45; i >= 1; i--) {'id': i, 'title': '공지 $i', 'content': '$i번 내용', 'date': '2026-12-01'},
+  ];
+  bool noticesDown = false;
+
   FakeServer(this.role);
+
+  Map<String, dynamic> _addNotice(Map<String, dynamic> body) {
+    final notice = {'id': 46, 'date': '2026-12-02', ...body};
+    notices = [notice, ...notices];
+    return notice;
+  }
+
+  Map<String, dynamic> _noticePage(Map<String, String> query) {
+    final before = int.tryParse(query['before'] ?? '');
+    final rest = notices.where((n) => before == null || (n['id'] as int) < before).toList();
+    final limit = int.parse(query['limit']!);
+    return {'notices': rest.take(limit).toList(), 'hasMore': rest.length > limit};
+  }
 
   static Map<String, dynamic> day(String date, String status, {bool late = false}) => {
         'date': date,
@@ -113,6 +131,10 @@ class FakeServer {
             ],
           }
         ),
+      'GET /notices' when noticesDown => (500, _error('INTERNAL', '잠시 후 다시 시도해주세요.')),
+      'GET /notices' => (200, _noticePage(request.url.queryParameters)),
+      'POST /notices' => (201, _addNotice(bodies[key]!)),
+      'DELETE /notices/45' => (204, notices = notices.where((n) => n['id'] != 45).toList()),
       'DELETE /company/employees/1' => (204, staff = staff.skip(1).toList()),
       _ => (404, _error('NOT_FOUND', '없는 주소입니다.')),
     };
@@ -171,11 +193,10 @@ void main() {
       expect(find.text('근무 2일'), findsOneWidget);
       expect(find.text('지각 1회'), findsOneWidget);
       expect(find.text('퇴근 누락 1회'), findsOneWidget);
-      await tester.tap(find.text('공지사항'));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await tapText(tester, find.text('공지사항 제목 1'));
-      expect(find.text('닫기'), findsOneWidget);
+      await tapText(tester, find.text('공지사항'));
+      expect(find.text('공지 등록'), findsNothing);
+      await tapText(tester, find.text('공지 45'));
+      expect(find.text('45번 내용'), findsOneWidget);
     });
 
     testWidgets('관리자 화면이 넘치지 않는다 ($width)', (tester) async {
@@ -190,9 +211,7 @@ void main() {
       await tapText(tester, find.text('직원 관리').first);
       await tapText(tester, find.text('직원 1'));
       expect(find.text('a@b.co'), findsOneWidget);
-      await tester.tap(find.text('공지사항').first);
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
+      await tapText(tester, find.text('공지사항').first);
       await tapText(tester, find.text('공지 등록'));
       await tester.tap(find.text('등록 완료'));
       await tester.pump();
@@ -337,6 +356,67 @@ void main() {
     await tapText(tester, find.text('삭제'));
     expect(server.requests, contains('DELETE /company/employees/1'));
     expect(find.text('직원 1'), findsNothing);
+  });
+
+  testWidgets('공지를 끝까지 이어서 불러오고, 실패하면 다시 시도한다', (tester) async {
+    final server = FakeServer('employee');
+    await open(tester, server);
+    await login(tester);
+    await tapText(tester, find.text('공지사항'));
+    server.noticesDown = true;
+    await scrollTo(tester, find.text('다시 시도'), 300);
+    server.noticesDown = false;
+    await tapText(tester, find.text('다시 시도'));
+    await scrollTo(tester, find.text('공지 1'), 300);
+    expect(find.text('공지 1'), findsOneWidget);
+    // 홈 1번, 첫 쪽, 실패, 다시 시도, 마지막 쪽
+    expect(server.requests.where((r) => r == 'GET /notices'), hasLength(5));
+  });
+
+  testWidgets('공지를 등록하고 삭제한다', (tester) async {
+    final server = FakeServer('ceo');
+    await open(tester, server);
+    await login(tester);
+    await tapText(tester, find.text('공지사항').last);
+    await tapText(tester, find.text('공지 등록'));
+    await tester.enterText(find.byType(TextField).at(0), ' 워크샵 안내 ');
+    await tester.enterText(find.byType(TextField).at(1), '첫 줄\n둘째 줄');
+    server.offline = true;
+    await tapText(tester, find.text('등록 완료'));
+    expect(find.text(ApiException.offline.message), findsOneWidget);
+    expect(find.text('첫 줄\n둘째 줄'), findsOneWidget); // 쓰던 내용은 남는다
+    server.offline = false;
+    await waitForMessage(tester);
+    await tapText(tester, find.text('등록 완료'));
+    expect(server.bodies['POST /notices'], {'title': '워크샵 안내', 'content': '첫 줄\n둘째 줄'});
+    expect(find.text('워크샵 안내'), findsOneWidget);
+
+    await waitForMessage(tester);
+    await tester.tap(find.byTooltip('공지 45 삭제'));
+    await tester.pumpAndSettle();
+    await tapText(tester, find.text('삭제'));
+    expect(find.text('공지 45'), findsNothing);
+    expect(find.text('공지 44'), findsOneWidget);
+  });
+
+  testWidgets('홈에 최근 공지 3개가 나오고, 공지를 못 불러와도 출근할 수 있다', (tester) async {
+    final server = FakeServer('employee');
+    await open(tester, server);
+    await login(tester);
+    await scrollTo(tester, find.text('공지 43'), 200);
+    expect(find.text('공지 42'), findsNothing);
+    await tapText(tester, find.text('기록'));
+    server.noticesDown = true;
+    await tapText(tester, find.text('홈'));
+    expect(find.text('출근하기'), findsOneWidget);
+    await scrollTo(tester, find.textContaining('공지사항을 불러오지 못했어요'), 200);
+  });
+
+  testWidgets('공지가 없는 회사도 열린다', (tester) async {
+    await open(tester, FakeServer('ceo')..notices = []);
+    await login(tester);
+    await tapText(tester, find.text('공지사항').last);
+    expect(find.text('등록된 공지사항이 없습니다.'), findsOneWidget);
   });
 
   testWidgets('연락처를 서버에 저장한다', (tester) async {
