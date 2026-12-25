@@ -1,0 +1,372 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hnh_app/data/api.dart';
+import 'package:hnh_app/data/attendance.dart';
+import 'package:hnh_app/data/employee.dart';
+import 'package:hnh_app/data/token_store.dart';
+import 'package:hnh_app/main.dart';
+import 'package:hnh_app/widgets/iso/seat_map.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+class MemoryStore implements TokenStore {
+  String? token;
+  MemoryStore([this.token]);
+
+  @override
+  Future<String?> read() async => token;
+  @override
+  Future<void> write(String value) async => token = value;
+  @override
+  Future<void> clear() async => token = null;
+}
+
+/// hnh-api와 같은 모양으로 답하는 가짜 서버
+class FakeServer {
+  final String role;
+  final requests = <String>[];
+  final bodies = <String, Map<String, dynamic>>{};
+  Map<String, dynamic>? today;
+  bool offline = false;
+  bool expired = false;
+  List<Map<String, dynamic>> staff = [
+    for (var i = 1; i <= 10; i++) {'id': i, 'name': '직원 $i'},
+  ];
+
+  FakeServer(this.role);
+
+  static Map<String, dynamic> day(String date, String status, {bool late = false}) => {
+        'date': date,
+        'status': status,
+        'checkIn': '${date}T00:00:00.000Z',
+        'checkOut': status == 'done' ? '${date}T09:00:00.000Z' : null,
+        'late': late,
+        'breakMinutes': 60,
+      };
+
+  static Map<String, dynamic> _error(String code, String message) => {'code': code, 'message': message};
+
+  Future<http.Response> handle(http.Request request) async {
+    final path = request.url.path;
+    final key = '${request.method} $path';
+    requests.add(key);
+    if (offline) throw http.ClientException('offline');
+    if (request.body.isNotEmpty) bodies[key] = jsonDecode(request.body) as Map<String, dynamic>;
+    final signedIn = request.headers['authorization'] == 'Bearer token-1' && !expired;
+
+    final (int status, Object? body) = switch (key) {
+      'POST /auth/login' when bodies[key]!['password'] != 'right-pass' =>
+        (401, _error('LOGIN_FAILED', '아이디 또는 비밀번호가 맞지 않습니다.')),
+      'POST /auth/login' => (200, {'token': 'token-1'}),
+      'POST /auth/signup' => (201, {'token': 'token-1'}),
+      _ when !signedIn => (401, _error('UNAUTHORIZED', '로그인이 필요합니다.')),
+      'POST /auth/logout' => (204, null),
+      'GET /me' || 'PATCH /me' => (
+          200,
+          {
+            'role': role,
+            'name': '홍길동',
+            'phone': bodies['PATCH /me']?['phone'] ?? '01012345678',
+            'email': null,
+            'joinedOn': '2026-12-01',
+            'company': {'name': 'HNH Tech'},
+          }
+        ),
+      'GET /attendance/today' => (200, {'attendance': today}),
+      'POST /attendance/check-in' => (201, today = day(dateKey(koreaNow()), 'working')),
+      'POST /attendance/check-out' => (200, today = {...today!, 'status': 'done', 'checkOut': DateTime.now().toUtc().toIso8601String()}),
+      'GET /attendance' => (
+          200,
+          {
+            'days': [
+              for (final d in [
+                day('${request.url.queryParameters['month']}-01', 'done', late: true),
+                day('${request.url.queryParameters['month']}-02', 'missing_checkout'),
+              ])
+                d,
+            ],
+          }
+        ),
+      'GET /company' => (200, {'code': 'HNH-TESTCODE'}),
+      'GET /company/employees' => (
+          200,
+          {
+            'employees': [
+              for (final e in staff) {...e, 'phone': '01011112222', 'email': 'a@b.co', 'joinedOn': '2026-12-01'},
+            ],
+          }
+        ),
+      'GET /company/attendance' => (
+          200,
+          {
+            'employees': [
+              for (final e in staff)
+                {
+                  ...e,
+                  'attendance': switch (e['id'] as int) {
+                    1 => null,
+                    2 => day('2026-12-01', 'done', late: true),
+                    _ => day('2026-12-01', 'working'),
+                  },
+                },
+            ],
+          }
+        ),
+      'DELETE /company/employees/1' => (204, staff = staff.skip(1).toList()),
+      _ => (404, _error('NOT_FOUND', '없는 주소입니다.')),
+    };
+    return http.Response.bytes(status == 204 ? [] : utf8.encode(jsonEncode(body)), status);
+  }
+}
+
+const phone = Size(390, 844);
+const desktop = Size(1440, 900);
+
+Future<Api> open(WidgetTester tester, FakeServer server, {Size size = phone, MemoryStore? store}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+  final api = Api(client: MockClient(server.handle), store: store ?? MemoryStore());
+  await tester.pumpWidget(MyApp(api: api));
+  await tester.pumpAndSettle();
+  return api;
+}
+
+Future<void> tapText(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+/// 화면 밖이라 아직 만들어지지 않은 항목까지 스크롤한다.
+Future<void> scrollTo(WidgetTester tester, Finder finder, double delta) async {
+  await tester.scrollUntilVisible(finder, delta, scrollable: find.byType(Scrollable).first);
+  await tester.pumpAndSettle();
+}
+
+/// 알림이 버튼을 가리지 않도록 사라질 때까지 기다린다.
+Future<void> waitForMessage(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 5));
+  await tester.pumpAndSettle();
+}
+
+Future<void> login(WidgetTester tester, {String password = 'right-pass'}) async {
+  await tester.enterText(find.byType(TextField).at(0), 'hong');
+  await tester.enterText(find.byType(TextField).at(1), password);
+  await tapText(tester, find.text('시작하기'));
+}
+
+void main() {
+  for (final size in [phone, desktop]) {
+    final width = size.width.toInt();
+
+    testWidgets('직원 화면이 넘치지 않는다 ($width)', (tester) async {
+      await open(tester, FakeServer('employee'), size: size);
+      await login(tester);
+      expect(find.text('홍길동님'), findsOneWidget);
+      expect(find.text('출근 전'), findsOneWidget);
+      await tapText(tester, find.text('기록'));
+      expect(find.text('${koreaNow().month}월 근무 기록'), findsOneWidget);
+      expect(find.text('근무 2일'), findsOneWidget);
+      expect(find.text('지각 1회'), findsOneWidget);
+      expect(find.text('퇴근 누락 1회'), findsOneWidget);
+      await tester.tap(find.text('공지사항'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tapText(tester, find.text('공지사항 제목 1'));
+      expect(find.text('닫기'), findsOneWidget);
+    });
+
+    testWidgets('관리자 화면이 넘치지 않는다 ($width)', (tester) async {
+      await open(tester, FakeServer('ceo'), size: size);
+      await login(tester);
+      expect(find.text('HNH Tech'), findsOneWidget);
+      expect(find.text('오늘 10명 중 8명이 일하고 있어요'), findsOneWidget);
+      await tapText(tester, find.text('직원 기록').first);
+      expect(find.text('정상출근'), findsNWidgets(8));
+      expect(find.text('지각'), findsOneWidget);
+      expect(find.text('기록 없음'), findsOneWidget);
+      await tapText(tester, find.text('직원 관리').first);
+      await tapText(tester, find.text('직원 1'));
+      expect(find.text('a@b.co'), findsOneWidget);
+      await tester.tap(find.text('공지사항').first);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tapText(tester, find.text('공지 등록'));
+      await tester.tap(find.text('등록 완료'));
+      await tester.pump();
+      expect(find.text('제목과 내용을 모두 입력해주세요.'), findsOneWidget);
+    });
+  }
+
+  testWidgets('출근과 퇴근을 서버에 저장하고 화면을 바꾼다', (tester) async {
+    final server = FakeServer('employee');
+    await open(tester, server);
+    await login(tester);
+    await tapText(tester, find.text('출근하기'));
+    await tapText(tester, find.text('출근하기').last);
+    expect(server.requests, contains('POST /attendance/check-in'));
+    await waitForMessage(tester);
+    await scrollTo(tester, find.text('근무 중'), -100);
+    expect(find.text('근무 중'), findsOneWidget);
+    await tapText(tester, find.text('퇴근하기'));
+    await tapText(tester, find.text('퇴근하기').last);
+    expect(server.requests, contains('POST /attendance/check-out'));
+    await scrollTo(tester, find.text('퇴근 완료'), -100);
+    expect(find.text('퇴근 완료'), findsOneWidget);
+    expect(find.text('오늘 근무 완료'), findsOneWidget);
+  });
+
+  testWidgets('출근이 실패하면 출근 전으로 남고 이유를 보여준다', (tester) async {
+    final server = FakeServer('employee');
+    await open(tester, server);
+    await login(tester);
+    await tapText(tester, find.text('출근하기'));
+    server.offline = true;
+    await tapText(tester, find.text('출근하기').last);
+    expect(find.text(ApiException.offline.message), findsOneWidget);
+    expect(find.text('출근 처리가 완료되었어요 🎉'), findsNothing);
+    await scrollTo(tester, find.text('출근 전'), -100);
+    expect(find.text('출근 전'), findsOneWidget);
+  });
+
+  testWidgets('비밀번호가 틀리면 로그인 화면에 남는다', (tester) async {
+    await open(tester, FakeServer('employee'));
+    await login(tester, password: 'wrong');
+    expect(find.text('아이디 또는 비밀번호가 맞지 않습니다.'), findsOneWidget);
+    expect(find.text('시작하기'), findsOneWidget);
+  });
+
+  testWidgets('자동 로그인을 고른 경우에만 토큰을 저장하고 로그아웃하면 지운다', (tester) async {
+    final store = MemoryStore();
+    await open(tester, FakeServer('employee'), store: store);
+    await login(tester);
+    expect(store.token, isNull);
+    await tester.tap(find.byTooltip('내 정보'));
+    await tester.pumpAndSettle();
+    await tapText(tester, find.text('로그아웃'));
+
+    await tapText(tester, find.text('자동 로그인'));
+    await login(tester);
+    expect(store.token, 'token-1');
+    await tester.tap(find.byTooltip('내 정보'));
+    await tester.pumpAndSettle();
+    await tapText(tester, find.text('로그아웃'));
+    expect(store.token, isNull);
+    expect(find.text('시작하기'), findsOneWidget);
+  });
+
+  testWidgets('저장된 토큰으로 바로 들어가고, 만료되면 로그인으로 돌아간다', (tester) async {
+    final server = FakeServer('employee');
+    final store = MemoryStore('token-1');
+    await open(tester, server, store: store);
+    expect(find.text('출근 전'), findsOneWidget);
+    server.expired = true;
+    await tapText(tester, find.text('기록'));
+    expect(find.text('시작하기'), findsOneWidget);
+    expect(find.text('로그인이 만료됐어요. 다시 로그인해주세요.'), findsOneWidget);
+    expect(store.token, isNull);
+  });
+
+  testWidgets('서버가 꺼져 있어도 저장된 토큰은 지우지 않는다', (tester) async {
+    final store = MemoryStore('token-1');
+    await open(tester, FakeServer('employee')..offline = true, store: store);
+    expect(find.text('시작하기'), findsOneWidget);
+    expect(store.token, 'token-1');
+  });
+
+  testWidgets('가입 내용을 확인하고 서버로 보낸다', (tester) async {
+    final server = FakeServer('employee');
+    await open(tester, server);
+    await tapText(tester, find.text('회원가입'));
+    await tapText(tester, find.text('직원'));
+    final values = ['HNH-TESTCODE', 'hong1', 'short', '홍길동', '01012345678'];
+    for (var i = 0; i < values.length; i++) {
+      await tester.enterText(find.byType(TextField).at(i), values[i]);
+    }
+    await tapText(tester, find.text('가입 완료하기'));
+    expect(find.text('비밀번호는 8자 이상 입력해주세요.'), findsOneWidget);
+    expect(server.requests, isNot(contains('POST /auth/signup')));
+
+    await waitForMessage(tester);
+    await tester.enterText(find.byType(TextField).at(2), 'long-enough');
+    await tapText(tester, find.text('가입 완료하기'));
+    expect(server.bodies['POST /auth/signup'], {
+      'role': 'employee',
+      'companyCode': 'HNH-TESTCODE',
+      'loginId': 'hong1',
+      'password': 'long-enough',
+      'name': '홍길동',
+      'phone': '01012345678',
+    });
+    expect(find.text('출근 전'), findsOneWidget);
+  });
+
+  for (final size in [phone, desktop]) {
+    testWidgets('직원이 없는 새 회사도 열린다 (${size.width.toInt()})', (tester) async {
+      await open(tester, FakeServer('ceo')..staff = [], size: size);
+      await login(tester);
+      expect(find.text('아직 가입한 직원이 없어요. 아래에서 초대해보세요.'), findsOneWidget);
+      await tapText(tester, find.text('직원 관리').first);
+      expect(find.text('아직 가입한 직원이 없어요'), findsOneWidget);
+    });
+  }
+
+  testWidgets('상태 필터가 좌석과 표에 함께 적용된다', (tester) async {
+    await open(tester, FakeServer('ceo'), size: desktop);
+    await login(tester);
+    await tapText(tester, find.text('미출근').first);
+    Finder inTable(String text) => find.descendant(of: find.byType(Table), matching: find.text(text));
+    expect(inTable('직원 1'), findsOneWidget);
+    expect(inTable('직원 3'), findsNothing);
+    expect(tester.widget<SeatMap>(find.byType(SeatMap)).filter, EmployeeStatus.absent);
+  });
+
+  testWidgets('회사 코드를 보여주고 직원을 삭제한다', (tester) async {
+    final server = FakeServer('ceo');
+    await open(tester, server);
+    await login(tester);
+    await scrollTo(tester, find.text('직원 초대하기'), 200);
+    await tapText(tester, find.text('직원 초대하기'));
+    expect(find.text('HNH-TESTCODE'), findsOneWidget);
+    await tapText(tester, find.text('확인'));
+    await tapText(tester, find.text('직원 관리').last);
+    await tester.tap(find.byTooltip('직원 1 삭제'));
+    await tester.pumpAndSettle();
+    await tapText(tester, find.text('삭제'));
+    expect(server.requests, contains('DELETE /company/employees/1'));
+    expect(find.text('직원 1'), findsNothing);
+  });
+
+  testWidgets('연락처를 서버에 저장한다', (tester) async {
+    final server = FakeServer('employee');
+    await open(tester, server);
+    await login(tester);
+    await tester.tap(find.byTooltip('내 정보'));
+    await tester.pumpAndSettle();
+    await tapText(tester, find.text('수정'));
+    await tester.enterText(find.byType(TextField).at(0), '01099998888');
+    await tapText(tester, find.text('저장하기'));
+    expect(server.bodies['PATCH /me'], {'phone': '01099998888', 'email': null});
+    expect(find.text('01099998888'), findsOneWidget);
+  });
+
+  test('근무 시간은 서버와 같게 계산하고 한국 시각으로 보여준다', () {
+    WorkDay day(String checkIn, String? checkOut, [String status = 'done']) => WorkDay.fromJson({
+          'date': '2026-12-21',
+          'status': status,
+          'checkIn': checkIn,
+          'checkOut': checkOut,
+          'late': false,
+          'breakMinutes': 60,
+        });
+    final now = koreaNow();
+    final full = day('2026-12-20T23:52:00.000Z', '2026-12-21T09:04:00.000Z');
+    expect(clockText(full.start), '08:52');
+    expect(clockText(full.end), '18:04');
+    expect(full.worked(now), const Duration(hours: 8, minutes: 12));
+    expect(day('2026-12-21T00:00:00.000Z', '2026-12-21T04:30:00.000Z').worked(now), const Duration(hours: 4));
+    expect(day('2026-12-21T00:00:00.000Z', null, 'missing_checkout').worked(now), isNull);
+  });
+}

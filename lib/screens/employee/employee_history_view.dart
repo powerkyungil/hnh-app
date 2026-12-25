@@ -1,52 +1,71 @@
 import 'package:flutter/material.dart';
+import '../../data/api.dart';
 import '../../data/attendance.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_icon.dart';
+import '../../widgets/app_loader.dart';
 import '../../widgets/app_parts.dart';
 import '../../widgets/date_bar.dart';
 
 class EmployeeHistoryView extends StatefulWidget {
-  final Attendance attendance;
-  const EmployeeHistoryView({super.key, required this.attendance});
+  const EmployeeHistoryView({super.key});
 
   @override
   State<EmployeeHistoryView> createState() => _EmployeeHistoryViewState();
 }
 
 class _EmployeeHistoryViewState extends State<EmployeeHistoryView> {
-  DateTime _selectedDate = DateTime.now();
+  DateTime _selectedDate = koreaNow();
 
-  void _select(DateTime date) => setState(() => _selectedDate = date);
+  /// 'YYYY-MM'을 키로 하는, 이미 불러온 달
+  final Map<String, Map<String, WorkDay>> _months = {};
+  String? _problem;
+
+  String get _monthKey => dateKey(_selectedDate).substring(0, 7);
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _select(DateTime date) {
+    final previous = _monthKey;
+    setState(() => _selectedDate = date);
+    if (_monthKey != previous || _problem != null) _load();
+  }
+
+  Future<void> _load() async {
+    final key = _monthKey;
+    if (_problem != null) setState(() => _problem = null);
+    try {
+      final days = await ApiScope.of(context).month(_selectedDate);
+      if (mounted) setState(() => _months[key] = days);
+    } catch (error) {
+      if (mounted && key == _monthKey) setState(() => _problem = errorText(error));
+    }
+  }
 
   void _moveMonth(int delta) {
-    final first = DateTime(_selectedDate.year, _selectedDate.month + delta);
-    final lastDay = DateTime(first.year, first.month + 1, 0).day;
-    _select(DateTime(first.year, first.month, _selectedDate.day.clamp(1, lastDay)));
+    final first = DateTime.utc(_selectedDate.year, _selectedDate.month + delta);
+    final lastDay = DateTime.utc(first.year, first.month + 1, 0).day;
+    _select(DateTime.utc(first.year, first.month, _selectedDate.day.clamp(1, lastDay)));
   }
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
+    final now = koreaNow();
     final month = _selectedDate.month;
-    final days = [
-      for (var d = DateTime(_selectedDate.year, month);
-          d.month == month;
-          d = DateTime(d.year, d.month, d.day + 1))
-        d,
-    ];
-    final records = {for (final d in days) d: widget.attendance.dayOf(d, now)};
-    int count(bool Function(WorkDay day) test) =>
-        records.values.whereType<WorkDay>().where(test).length;
+    final loaded = _months[_monthKey];
+    final records = loaded ?? const <String, WorkDay>{};
+    final selected = records[dateKey(_selectedDate)];
 
-    // 고른 날짜에서 가까운 순서로 최근 근무 4일
-    final recent = <(DateTime, WorkDay)>[];
-    for (var i = 0; i < 31 && recent.length < 4; i++) {
-      final d = DateTime(_selectedDate.year, month, _selectedDate.day - i);
-      final record = widget.attendance.dayOf(d, now);
-      if (record?.start != null) recent.add((d, record!));
-    }
-    final selected = widget.attendance.dayOf(_selectedDate, now);
+    // 고른 날짜까지의 최근 근무 4일
+    final recent = records.values
+        .where((d) => d.date.compareTo(dateKey(_selectedDate)) <= 0)
+        .toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(AppSizes.page, 8, AppSizes.page, 28),
@@ -72,13 +91,21 @@ class _EmployeeHistoryViewState extends State<EmployeeHistoryView> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            AppBadge('근무 ${count((d) => d.start != null)}일', color: AppColors.work),
-            AppBadge('지각 ${count((d) => d.mark == DayMark.late)}회', color: AppColors.wait),
-            AppBadge('연차 ${count((d) => d.mark == DayMark.leave)}일', color: AppColors.select),
+            AppBadge('근무 ${records.length}일', color: AppColors.work),
+            AppBadge('지각 ${records.values.where((d) => d.late).length}회', color: AppColors.wait),
+            if (records.values.any((d) => d.missingCheckout))
+              AppBadge(
+                '퇴근 누락 ${records.values.where((d) => d.missingCheckout).length}회',
+                color: AppColors.absent,
+              ),
           ],
         ),
         const SizedBox(height: 14),
         _MonthCalendar(records: records, selected: _selectedDate, now: now, onSelect: _select),
+        if (_problem != null)
+          AppRetry(message: _problem!, onRetry: _load)
+        else if (loaded == null)
+          const AppLoading(),
         const SizedBox(height: 20),
         DateBar(date: _selectedDate, onChanged: _select),
         const SizedBox(height: 10),
@@ -93,8 +120,9 @@ class _EmployeeHistoryViewState extends State<EmployeeHistoryView> {
                     const SizedBox(height: 2),
                     Text(
                       selected == null
-                          ? '기록이 없어요'
-                          : '${clockText(selected.start)} - ${clockText(selected.end)}',
+                          ? (loaded == null ? '불러오지 않았어요' : '기록이 없어요')
+                          : '${clockText(selected.start)} - ${clockText(selected.end)}'
+                              '${selected.mark == null ? '' : ' (${selected.mark!.label})'}',
                       style: selected == null
                           ? AppText.caption
                           : AppText.mono(14, color: AppColors.inkSoft),
@@ -108,7 +136,7 @@ class _EmployeeHistoryViewState extends State<EmployeeHistoryView> {
         ),
         const SizedBox(height: 24),
         Text('최근 근무', style: AppText.heading),
-        for (final (date, record) in recent)
+        for (final record in recent.take(4))
           Container(
             constraints: const BoxConstraints(minHeight: 52),
             decoration: const BoxDecoration(
@@ -116,7 +144,7 @@ class _EmployeeHistoryViewState extends State<EmployeeHistoryView> {
             ),
             child: Row(
               children: [
-                Expanded(child: Text('${date.day}일 ${weekdayOf(date)}', style: AppText.body)),
+                Expanded(child: Text(_dayName(record.date), style: AppText.body)),
                 Text(
                   '${clockText(record.start)} → ${clockText(record.end)}',
                   style: AppText.mono(14, color: AppColors.inkSoft),
@@ -131,7 +159,7 @@ class _EmployeeHistoryViewState extends State<EmployeeHistoryView> {
               ],
             ),
           ),
-        if (recent.isEmpty)
+        if (loaded != null && recent.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Text('기록이 없어요', style: AppText.caption),
@@ -139,10 +167,15 @@ class _EmployeeHistoryViewState extends State<EmployeeHistoryView> {
       ],
     );
   }
+
+  String _dayName(String date) {
+    final d = DateTime.parse(date);
+    return '${d.day}일 ${weekdayOf(d)}';
+  }
 }
 
 class _MonthCalendar extends StatelessWidget {
-  final Map<DateTime, WorkDay?> records;
+  final Map<String, WorkDay> records;
   final DateTime selected;
   final DateTime now;
   final ValueChanged<DateTime> onSelect;
@@ -155,7 +188,8 @@ class _MonthCalendar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final days = records.keys.toList();
+    final count = DateTime.utc(selected.year, selected.month + 1, 0).day;
+    final days = [for (var d = 1; d <= count; d++) DateTime.utc(selected.year, selected.month, d)];
     final cells = <DateTime?>[...List.filled(days.first.weekday % 7, null), ...days];
     while (cells.length % 7 != 0) {
       cells.add(null);
@@ -191,13 +225,12 @@ class _MonthCalendar extends StatelessWidget {
   }
 
   Widget _day(DateTime day) {
-    final record = records[day];
+    final record = records[dateKey(day)];
     final isSelected = sameDay(day, selected);
     final tag = record?.mark?.label ?? (sameDay(day, now) ? '오늘' : '');
     final color = switch (record?.mark) {
       DayMark.late => AppColors.wait,
-      DayMark.leave => AppColors.select,
-      DayMark.holiday => AppColors.absent,
+      DayMark.missing => AppColors.absent,
       null => record == null ? Colors.transparent : AppColors.work,
     };
     return AppPressable(
@@ -208,7 +241,7 @@ class _MonthCalendar extends StatelessWidget {
       quietLine: Colors.transparent,
       color: isSelected && record == null ? AppColors.panel : color,
       semanticLabel:
-          '${day.month}월 ${day.day}일 ${weekdayOf(day)}요일 $tag ${record?.start == null ? '기록 없음' : '근무'}',
+          '${day.month}월 ${day.day}일 ${weekdayOf(day)}요일 $tag ${record == null ? '기록 없음' : '근무'}',
       padding: EdgeInsets.zero,
       alignment: null,
       child: SizedBox(

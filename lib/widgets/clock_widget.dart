@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../data/attendance.dart';
 
-/// 현재 시각이 바뀔 때마다(분 단위) [builder]를 다시 그린다.
+/// 한국의 현재 시각이 바뀔 때마다(분 단위) [builder]를 다시 그린다.
 class ClockWidget extends StatefulWidget {
   final Widget Function(BuildContext context, DateTime now) builder;
   const ClockWidget({super.key, required this.builder});
@@ -17,9 +18,9 @@ class _ClockWidgetState extends State<ClockWidget> {
   @override
   void initState() {
     super.initState();
-    _currentTime = DateTime.now();
+    _currentTime = koreaNow();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      final now = DateTime.now();
+      final now = koreaNow();
       if (mounted && (now.minute != _currentTime.minute || now.hour != _currentTime.hour)) {
         setState(() => _currentTime = now);
       }
@@ -33,5 +34,5 @@ class _ClockWidgetState extends State<ClockWidget> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(context, DateTime.now());
+  Widget build(BuildContext context) => widget.builder(context, koreaNow());
 }

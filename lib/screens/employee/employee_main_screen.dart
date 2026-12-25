@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../data/attendance.dart';
+import '../../data/api.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_icon.dart';
@@ -18,7 +18,7 @@ class EmployeeMainScreen extends StatefulWidget {
 
 class _EmployeeMainScreenState extends State<EmployeeMainScreen> {
   int _selectedIndex = 0;
-  final Attendance _attendance = Attendance();
+  late final String _name = ApiScope.of(context).user!.name;
 
   void _onItemTapped(int index) {
     setState(() {
@@ -40,27 +40,19 @@ class _EmployeeMainScreenState extends State<EmployeeMainScreen> {
                   children: [
                     const AppLogo(),
                     const SizedBox(width: 12),
-                    // Replace with actual logged-in user name
-                    Expanded(child: Text('홍길동님', style: AppText.strong)),
+                    Expanded(child: Text('$_name님', style: AppText.strong)),
                     AppIconButton(
                       AppIcons.profile,
                       label: '내 정보',
-                      onPressed: () => showProfileSheet(
-                        context,
-                        name: '홍길동',
-                        role: '사원',
-                        joinDate: '2023.01.01',
-                        phone: '010-1234-5678',
-                        email: 'hong@hnhtech.com',
-                      ),
+                      onPressed: () => showProfileSheet(context),
                     ),
                   ],
                 ),
               ),
               Expanded(
                 child: switch (_selectedIndex) {
-                  0 => EmployeeHomeView(attendance: _attendance),
-                  1 => EmployeeHistoryView(attendance: _attendance),
+                  0 => const EmployeeHomeView(),
+                  1 => const EmployeeHistoryView(),
                   _ => const EmployeeNoticeView(),
                 },
               ),

@@ -1,67 +1,55 @@
-/// 오늘의 근무 상태
+/// 직원 홈 화면의 상태
 enum WorkStatus { before, working, done }
 
 /// 달력에 표시하는 특별한 날
 enum DayMark {
   late('지각'),
-  leave('연차'),
-  holiday('휴일');
+  missing('누락');
 
   const DayMark(this.label);
   final String label;
 }
 
+/// 서버에 저장된 하루 근무. 시각은 모두 한국 시각이다.
 class WorkDay {
-  final DateTime? start;
+  /// 'YYYY-MM-DD'
+  final String date;
+  final DateTime start;
   final DateTime? end;
-  final Duration rest;
-  final DayMark? mark;
-  const WorkDay({this.start, this.end, this.rest = Duration.zero, this.mark});
+  final bool late;
 
-  Duration worked(DateTime now) =>
-      start == null ? Duration.zero : (end ?? now).difference(start!) - rest;
-}
+  /// 퇴근을 누르지 않은 채 지나간 날
+  final bool missingCheckout;
+  final int breakMinutes;
 
-/// 직원 한 명의 출퇴근 기록.
-///
-/// 오늘 기록은 버튼을 누른 실제 시각이며 앱을 켜 둔 동안만 남는다.
-/// 지난 평일은 서버가 없어서 기존 화면에 있던 예시(08:50 - 18:00, 8시간 10분)를 쓴다.
-/// 서버를 연결할 때는 [dayOf]만 바꾸면 모든 화면에 반영된다.
-class Attendance {
-  DateTime? _start;
-  DateTime? _end;
+  WorkDay.fromJson(Map<String, dynamic> json)
+      : date = json['date'] as String,
+        start = toKorea(DateTime.parse(json['checkIn'] as String)),
+        end = json['checkOut'] == null ? null : toKorea(DateTime.parse(json['checkOut'] as String)),
+        late = json['late'] as bool,
+        missingCheckout = json['status'] == 'missing_checkout',
+        breakMinutes = json['breakMinutes'] as int;
 
-  void checkIn(DateTime now) {
-    _start = now;
-    _end = null;
-  }
+  bool get isWorking => end == null && !missingCheckout;
 
-  void checkOut(DateTime now) => _end = now;
+  DayMark? get mark => missingCheckout ? DayMark.missing : (late ? DayMark.late : null);
 
-  WorkStatus status(DateTime now) {
-    if (_start == null) return WorkStatus.before;
-    if (_end == null) return WorkStatus.working;
-    return sameDay(_start!, now) ? WorkStatus.done : WorkStatus.before;
-  }
-
-  /// 진행 중이거나 오늘 끝난 근무
-  WorkDay? current(DateTime now) =>
-      status(now) == WorkStatus.before ? null : WorkDay(start: _start, end: _end);
-
-  WorkDay? dayOf(DateTime date, DateTime now) {
-    if (_start != null && sameDay(_start!, date)) return WorkDay(start: _start, end: _end);
-    final day = DateTime(date.year, date.month, date.day);
-    final today = DateTime(now.year, now.month, now.day);
-    if (!day.isBefore(today) || day.weekday > DateTime.friday) return null;
-    return WorkDay(
-      start: DateTime(day.year, day.month, day.day, 8, 50),
-      end: DateTime(day.year, day.month, day.day, 18),
-      rest: const Duration(hours: 1),
-    );
+  /// 서버의 workedMinutes와 같은 계산이다. 근무 중에 화면의 시간을 매분 늘리려고 앱에서도 계산한다.
+  /// 퇴근이 누락된 날은 알 수 없어 null이다.
+  Duration? worked(DateTime now) {
+    if (missingCheckout) return null;
+    final total = (end ?? now).difference(start).inMinutes.clamp(0, 1 << 31);
+    final rest = (total - 240).clamp(0, breakMinutes);
+    return Duration(minutes: total - rest);
   }
 }
 
 const weekdayNames = ['월', '화', '수', '목', '금', '토', '일'];
+
+/// 휴대폰의 시간대와 상관없이 한국 시각을 쓴다.
+DateTime toKorea(DateTime t) => t.toUtc().add(const Duration(hours: 9));
+
+DateTime koreaNow() => toKorea(DateTime.now());
 
 String weekdayOf(DateTime d) => weekdayNames[d.weekday - 1];
 
@@ -69,9 +57,11 @@ bool sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month &
 
 String two(int v) => v.toString().padLeft(2, '0');
 
+String dateKey(DateTime d) => '${d.year}-${two(d.month)}-${two(d.day)}';
+
 String clockText(DateTime? t) => t == null ? '--:--' : '${two(t.hour)}:${two(t.minute)}';
 
-String hoursText(Duration d) => '${d.inHours}:${two(d.inMinutes % 60)}';
+String hoursText(Duration? d) => d == null ? '-:--' : '${d.inHours}:${two(d.inMinutes % 60)}';
 
 String hoursSentence(Duration d) =>
     d.inHours == 0 ? '${d.inMinutes}분' : '${d.inHours}시간 ${d.inMinutes % 60}분';

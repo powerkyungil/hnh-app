@@ -7,6 +7,7 @@ import 'iso.dart';
 
 IsoShade shadeOf(EmployeeStatus status) => switch (status) {
       EmployeeStatus.work => IsoShade.work,
+      EmployeeStatus.done => IsoShade.room,
       EmployeeStatus.field => IsoShade.field,
       EmployeeStatus.leave => IsoShade.wait,
       EmployeeStatus.absent => IsoShade.absent,

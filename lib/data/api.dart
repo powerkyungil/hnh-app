@@ -1,0 +1,209 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
+import 'attendance.dart';
+import 'employee.dart';
+import 'token_store.dart';
+
+/// 빌드할 때 `--dart-define=API_URL=https://...`로 정한다.
+const _defaultUrl = String.fromEnvironment('API_URL', defaultValue: 'http://localhost:3000');
+
+/// [message]는 사용자에게 그대로 보여준다.
+class ApiException implements Exception {
+  final String code;
+  final String message;
+  const ApiException(this.code, this.message);
+
+  static const offline = ApiException('OFFLINE', '서버에 연결할 수 없어요. 잠시 후 다시 시도해주세요.');
+  static const broken = ApiException('INTERNAL', '잠시 후 다시 시도해주세요.');
+
+  @override
+  String toString() => '$code: $message';
+}
+
+class CurrentUser {
+  final bool isCeo;
+  final String name;
+  final String phone;
+  final String? email;
+  final String joinedOn;
+  final String company;
+
+  CurrentUser.fromJson(Map<String, dynamic> json)
+      : isCeo = json['role'] == 'ceo',
+        name = json['name'] as String,
+        phone = json['phone'] as String,
+        email = json['email'] as String?,
+        joinedOn = json['joinedOn'] as String,
+        company = (json['company'] as Map<String, dynamic>)['name'] as String;
+
+  String get homeRoute => isCeo ? '/ceo_main' : '/employee_main';
+}
+
+/// hnh-api와 통신하고 로그인 상태를 가진다.
+class Api {
+  final http.Client _client;
+  final TokenStore _store;
+  final Uri _base;
+  String? _token;
+
+  CurrentUser? user;
+
+  /// 로그인이 만료됐을 때 불린다.
+  VoidCallback? onSessionExpired;
+
+  Api({http.Client? client, TokenStore store = const SecureTokenStore(), String baseUrl = _defaultUrl})
+      : _client = client ?? http.Client(),
+        _store = store,
+        _base = Uri.parse(baseUrl);
+
+  /// 저장된 자동 로그인. 앱을 켤 때 한 번만 실행된다.
+  late final Future<void> restored = _restore();
+
+  Future<void> _restore() async {
+    try {
+      final token = await _store.read();
+      if (token == null || _token != null) return;
+      _token = token;
+      await _loadUser();
+    } catch (_) {
+      // 저장소나 서버에 문제가 있으면 로그인 화면에서 시작한다.
+      if (user == null) _token = null;
+    }
+  }
+
+  Future<void> login(String loginId, String password, {required bool remember}) async {
+    final session = await _send('POST', '/auth/login', body: {'loginId': loginId, 'password': password}, auth: false);
+    await _start(session, remember: remember);
+  }
+
+  Future<void> signup(Map<String, String> fields) async {
+    await _start(await _send('POST', '/auth/signup', body: fields, auth: false), remember: false);
+  }
+
+  Future<void> _start(Map<String, dynamic> session, {required bool remember}) async {
+    _token = session['token'] as String;
+    await _loadUser();
+    try {
+      remember ? await _store.write(_token!) : await _store.clear();
+    } catch (error) {
+      debugPrint('로그인 정보를 저장하지 못했습니다: $error');
+    }
+  }
+
+  Future<void> _loadUser() async => user = CurrentUser.fromJson(await _send('GET', '/me'));
+
+  /// 서버에 연결되지 않아도 이 기기에서는 로그아웃한다.
+  Future<void> logout() async {
+    final request = _send('POST', '/auth/logout').then<void>((_) {}, onError: (_) {});
+    await _forget();
+    await request;
+  }
+
+  Future<void> _forget() async {
+    _token = null;
+    user = null;
+    try {
+      await _store.clear();
+    } catch (error) {
+      debugPrint('로그인 정보를 지우지 못했습니다: $error');
+    }
+  }
+
+  Future<void> updateProfile({required String phone, required String email}) async {
+    user = CurrentUser.fromJson(
+      await _send('PATCH', '/me', body: {'phone': phone, 'email': email.isEmpty ? null : email}),
+    );
+  }
+
+  Future<WorkDay?> today() async {
+    final day = (await _send('GET', '/attendance/today'))['attendance'];
+    return day == null ? null : WorkDay.fromJson(day as Map<String, dynamic>);
+  }
+
+  Future<void> checkIn() => _send('POST', '/attendance/check-in');
+
+  Future<void> checkOut() => _send('POST', '/attendance/check-out');
+
+  /// 'YYYY-MM-DD'를 키로 하는 한 달 기록
+  Future<Map<String, WorkDay>> month(DateTime date) async {
+    final result = await _send('GET', '/attendance', query: {'month': dateKey(date).substring(0, 7)});
+    final days = (result['days'] as List).cast<Map<String, dynamic>>().map(WorkDay.fromJson);
+    return {for (final day in days) day.date: day};
+  }
+
+  Future<String> companyCode() async => (await _send('GET', '/company'))['code'] as String;
+
+  Future<List<Employee>> employeesOn(DateTime date) async {
+    final result = await _send('GET', '/company/attendance', query: {'date': dateKey(date)});
+    return (result['employees'] as List).cast<Map<String, dynamic>>().map(Employee.fromJson).toList();
+  }
+
+  Future<List<EmployeeInfo>> employees() async {
+    final result = await _send('GET', '/company/employees');
+    return (result['employees'] as List).cast<Map<String, dynamic>>().map(EmployeeInfo.fromJson).toList();
+  }
+
+  Future<void> removeEmployee(int id) => _send('DELETE', '/company/employees/$id');
+
+  Future<Map<String, dynamic>> _send(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Object? body,
+    bool auth = true,
+  }) async {
+    final token = _token;
+    final request = http.Request(method, _base.replace(path: path, queryParameters: query));
+    if (auth && token != null) request.headers['authorization'] = 'Bearer $token';
+    if (body != null) {
+      request.headers['content-type'] = 'application/json';
+      request.body = jsonEncode(body);
+    }
+
+    final http.Response response;
+    try {
+      response = await _client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw ApiException.offline;
+    } on http.ClientException {
+      throw ApiException.offline;
+    }
+
+    Map<String, dynamic> json;
+    try {
+      json = response.bodyBytes.isEmpty
+          ? {}
+          : jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    } catch (_) {
+      throw ApiException.broken;
+    }
+    if (response.statusCode < 300) return json;
+
+    // 그 사이 다시 로그인했다면 새 로그인은 건드리지 않는다.
+    if (response.statusCode == 401 && auth && token != null && token == _token) {
+      final wasSignedIn = user != null;
+      await _forget();
+      if (wasSignedIn) onSessionExpired?.call();
+    }
+    throw ApiException(
+      json['code'] as String? ?? ApiException.broken.code,
+      json['message'] as String? ?? ApiException.broken.message,
+    );
+  }
+}
+
+/// 화면에서 [Api]를 꺼내 쓰기 위한 위젯
+class ApiScope extends InheritedWidget {
+  final Api api;
+  const ApiScope({super.key, required this.api, required super.child});
+
+  static Api of(BuildContext context) => context.getInheritedWidgetOfExactType<ApiScope>()!.api;
+
+  @override
+  bool updateShouldNotify(ApiScope oldWidget) => false;
+}
