@@ -6,8 +6,9 @@ import 'attendance.dart';
 import 'employee.dart';
 import 'token_store.dart';
 
-/// 빌드할 때 `--dart-define=API_URL=https://...`로 정한다.
-const _defaultUrl = String.fromEnvironment('API_URL', defaultValue: 'http://localhost:3000');
+/// 기본은 운영 서버다. 개발할 때는 실제 데이터를 건드리지 않도록
+/// `flutter run --dart-define=API_URL=http://localhost:3000`으로 실행한다.
+const _defaultUrl = String.fromEnvironment('API_URL', defaultValue: 'https://hnh-api.cloud');
 
 /// [message]는 사용자에게 그대로 보여준다.
 class ApiException implements Exception {
