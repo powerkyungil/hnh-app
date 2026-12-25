@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/widgets.dart' hide Page;
 import 'package:http/http.dart' as http;
 import 'attendance.dart';
 import 'employee.dart';
 import 'notice.dart';
+import 'page.dart';
 import 'token_store.dart';
+import 'work_request.dart';
 
 /// 기본은 운영 서버다. 개발할 때는 실제 데이터를 건드리지 않도록
 /// `flutter run --dart-define=API_URL=http://localhost:3000`으로 실행한다.
@@ -128,12 +130,9 @@ class Api {
 
   Future<void> checkOut() => _send('POST', '/attendance/check-out');
 
-  /// 'YYYY-MM-DD'를 키로 하는 한 달 기록
-  Future<Map<String, WorkDay>> month(DateTime date) async {
-    final result = await _send('GET', '/attendance', query: {'month': dateKey(date).substring(0, 7)});
-    final days = (result['days'] as List).cast<Map<String, dynamic>>().map(WorkDay.fromJson);
-    return {for (final day in days) day.date: day};
-  }
+  Future<MonthRecord> month(DateTime date) async => MonthRecord.fromJson(
+        await _send('GET', '/attendance', query: {'month': dateKey(date).substring(0, 7)}),
+      );
 
   Future<String> companyCode() async => (await _send('GET', '/company'))['code'] as String;
 
@@ -150,18 +149,49 @@ class Api {
   Future<void> removeEmployee(int id) => _send('DELETE', '/company/employees/$id');
 
   /// [before]보다 먼저 올라온 공지를 최신순으로 받는다.
-  Future<NoticePage> notices({int limit = 20, int? before}) async {
-    final result = await _send('GET', '/notices', query: {'limit': '$limit', 'before': ?before?.toString()});
-    return (
-      notices: (result['notices'] as List).cast<Map<String, dynamic>>().map(Notice.fromJson).toList(),
-      hasMore: result['hasMore'] as bool,
-    );
-  }
+  Future<Page<Notice>> notices({int limit = 20, int? before}) async => _page(
+        await _send('GET', '/notices', query: {'limit': '$limit', 'before': ?before?.toString()}),
+        'notices',
+        Notice.fromJson,
+      );
+
+  Page<T> _page<T>(Map<String, dynamic> result, String key, T Function(Map<String, dynamic>) parse) => (
+        items: (result[key] as List).cast<Map<String, dynamic>>().map(parse).toList(),
+        hasMore: result['hasMore'] as bool,
+      );
 
   Future<void> createNotice({required String title, required String content}) =>
       _send('POST', '/notices', body: {'title': title, 'content': content});
 
   Future<void> deleteNotice(int id) => _send('DELETE', '/notices/$id');
+
+  Future<Page<WorkRequest>> requests({int? before}) async => _page(
+        await _send('GET', '/requests', query: {'limit': '20', 'before': ?before?.toString()}),
+        'requests',
+        WorkRequest.fromJson,
+      );
+
+  Future<void> createRequest(Map<String, String> fields) => _send('POST', '/requests', body: fields);
+
+  Future<void> cancelRequest(int id) => _send('DELETE', '/requests/$id');
+
+  Future<Page<WorkRequest>> companyRequests({required bool pending, int? before}) async => _page(
+        await _send(
+          'GET',
+          '/company/requests',
+          query: {'pending': '$pending', 'limit': '20', 'before': ?before?.toString()},
+        ),
+        'requests',
+        WorkRequest.fromJson,
+      );
+
+  Future<int> pendingRequestCount() async {
+    final result = await _send('GET', '/company/requests', query: {'pending': 'true', 'limit': '1'});
+    return result['pendingCount'] as int;
+  }
+
+  Future<void> decideRequest(int id, {required bool approve}) =>
+      _send('PATCH', '/company/requests/$id', body: {'status': approve ? 'approved' : 'rejected'});
 
   Future<Map<String, dynamic>> _send(
     String method,

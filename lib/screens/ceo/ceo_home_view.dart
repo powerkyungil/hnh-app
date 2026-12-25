@@ -11,6 +11,8 @@ import '../../widgets/app_parts.dart';
 import '../../widgets/clock_widget.dart';
 import '../../widgets/iso/seat_map.dart';
 
+typedef _HomeData = ({List<Employee> employees, int pending});
+
 class CeoHomeView extends StatefulWidget {
   final ValueChanged<int> onNavigate;
   const CeoHomeView({super.key, required this.onNavigate});
@@ -73,9 +75,16 @@ class _CeoHomeViewState extends State<CeoHomeView> {
 
   @override
   Widget build(BuildContext context) =>
-      AppLoader<List<Employee>>(load: (api) => api.employeesOn(koreaNow()), builder: _content);
+      AppLoader<_HomeData>(load: _load, builder: _content);
 
-  Widget _content(BuildContext context, List<Employee> employees, Future<void> Function() reload) {
+  Future<_HomeData> _load(Api api) async {
+    // 신청 건수를 못 불러와도 현황은 보여준다.
+    final pending = api.pendingRequestCount().then((count) => count, onError: (_) => 0);
+    return (employees: await api.employeesOn(koreaNow()), pending: await pending);
+  }
+
+  Widget _content(BuildContext context, _HomeData data, Future<void> Function() reload) {
+    final employees = data.employees;
     int count(EmployeeStatus status) => employees.where((e) => e.status == status).length;
     final working = count(EmployeeStatus.work) + count(EmployeeStatus.field);
     final rows = employees.where((e) => _filter == null || e.status == _filter).toList();
@@ -95,7 +104,7 @@ class _CeoHomeViewState extends State<CeoHomeView> {
             Text(e.name, style: AppText.strong),
             Text(clockText(e.day?.start), style: AppText.mono(15)),
             AppBadge(e.status.label, color: shadeOf(e.status).top),
-            Text(e.day?.mark?.label ?? '', style: AppText.caption),
+            Text(e.memo, style: AppText.caption),
           ],
       ],
     );
@@ -141,6 +150,17 @@ class _CeoHomeViewState extends State<CeoHomeView> {
                   ),
                 ],
               ),
+              if (data.pending > 0) ...[
+                const SizedBox(height: 14),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: AppButton(
+                    '확인할 신청 ${data.pending}건',
+                    color: AppColors.wait,
+                    onPressed: () => widget.onNavigate(3),
+                  ),
+                ),
+              ],
               const SizedBox(height: 18),
               Wrap(
                 spacing: 10,
@@ -182,7 +202,8 @@ class _CeoHomeViewState extends State<CeoHomeView> {
                   AppButton('새로고침', onPressed: reload),
                   AppButton('직원 기록', onPressed: () => widget.onNavigate(1)),
                   AppButton('직원 전체보기', onPressed: () => widget.onNavigate(2)),
-                  AppButton('공지사항', onPressed: () => widget.onNavigate(3)),
+                  AppButton('직원 신청', onPressed: () => widget.onNavigate(3)),
+                  AppButton('공지사항', onPressed: () => widget.onNavigate(4)),
                 ],
               ),
             ],

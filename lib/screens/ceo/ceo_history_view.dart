@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../data/attendance.dart';
 import '../../data/employee.dart';
+import '../../data/work_request.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/app_loader.dart';
 import '../../widgets/app_parts.dart';
@@ -49,7 +50,7 @@ class _CeoHistoryViewState extends State<CeoHistoryView> {
                       '${clockText(e.day?.start)} - ${clockText(e.day?.end)}',
                       style: AppText.mono(14),
                     ),
-                    _badge(e.day),
+                    _badge(e),
                   ],
               ],
             ),
@@ -57,7 +58,11 @@ class _CeoHistoryViewState extends State<CeoHistoryView> {
         ],
       );
 
-  Widget _badge(WorkDay? day) => switch (day) {
+  Widget _badge(Employee e) => switch (e.day) {
+        null when e.plans.isNotEmpty => AppBadge(
+            e.plans.map((plan) => plan.tag).join(', '),
+            color: e.plans.contains(RequestKind.field) ? AppColors.select : AppColors.wait,
+          ),
         null => const AppBadge('기록 없음', color: AppColors.panel),
         WorkDay(missingCheckout: true) => const AppBadge('퇴근 누락', color: AppColors.absent),
         WorkDay(late: true) => const AppBadge('지각', color: AppColors.wait),

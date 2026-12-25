@@ -38,8 +38,36 @@ class FakeServer {
     for (var i = 45; i >= 1; i--) {'id': i, 'title': '공지 $i', 'content': '$i번 내용', 'date': '2026-12-01'},
   ];
   bool noticesDown = false;
+  List<String> staffPlans = [];
+  List<Map<String, dynamic>> plans = [];
+  List<Map<String, dynamic>> work = [];
+
+  static Map<String, dynamic> request(int id, String kind, {String status = 'pending', String date = '2026-12-10'}) => {
+        'id': id,
+        'name': '직원 $id',
+        'kind': kind,
+        'status': status,
+        'startDate': date,
+        'endDate': date,
+        'reason': '',
+        'checkIn': kind == 'correction' ? '${date}T00:00:00.000Z' : null,
+        'checkOut': kind == 'correction' ? '${date}T09:00:00.000Z' : null,
+        'oldCheckIn': kind == 'correction' ? '${date}T00:40:00.000Z' : null,
+        'oldCheckOut': null,
+      };
+
+  Map<String, dynamic> _requestPage(bool Function(Map<String, dynamic>) test) => {
+        'requests': work.where(test).toList(),
+        'hasMore': false,
+        'pendingCount': work.where((r) => r['status'] == 'pending').length,
+      };
 
   FakeServer(this.role);
+
+  Map<String, dynamic> _addRequest(Map<String, dynamic> body) {
+    work = [request(1, body['kind'] as String, date: (body['date'] ?? body['startDate']) as String), ...work];
+    return {'id': 1};
+  }
 
   Map<String, dynamic> _addNotice(Map<String, dynamic> body) {
     final notice = {'id': 46, 'date': '2026-12-02', ...body};
@@ -104,6 +132,7 @@ class FakeServer {
               ])
                 d,
             ],
+            'plans': plans,
           }
         ),
       'GET /company' => (200, {'code': 'HNH-TESTCODE'}),
@@ -122,6 +151,11 @@ class FakeServer {
               for (final e in staff)
                 {
                   ...e,
+                  'plans': switch (e['id'] as int) {
+                    1 => staffPlans,
+                    3 => ['field'],
+                    _ => <String>[],
+                  },
                   'attendance': switch (e['id'] as int) {
                     1 => null,
                     2 => day('2026-12-01', 'done', late: true),
@@ -131,6 +165,14 @@ class FakeServer {
             ],
           }
         ),
+      'GET /requests' => (200, _requestPage((_) => true)),
+      'POST /requests' => (201, _addRequest(bodies[key]!)),
+      'DELETE /requests/1' => (204, work = work.where((r) => r['id'] != 1).toList()),
+      'GET /company/requests' => (
+          200,
+          _requestPage((r) => (r['status'] == 'pending') == (request.url.queryParameters['pending'] == 'true')),
+        ),
+      'PATCH /company/requests/1' => (204, work.first['status'] = bodies[key]!['status']),
       'GET /notices' when noticesDown => (500, _error('INTERNAL', '잠시 후 다시 시도해주세요.')),
       'GET /notices' => (200, _noticePage(request.url.queryParameters)),
       'POST /notices' => (201, _addNotice(bodies[key]!)),
@@ -173,6 +215,13 @@ Future<void> waitForMessage(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// 사장 메뉴. 휴대폰에서는 짧은 이름을 쓴다.
+Future<void> ceoMenu(WidgetTester tester, String label) async {
+  const short = {'오늘 현황': '현황', '직원 기록': '기록', '직원 관리': '직원', '직원 신청': '신청', '공지사항': '공지'};
+  final wide = tester.view.physicalSize.width >= 900;
+  await tapText(tester, find.text(wide ? label : short[label]!).first);
+}
+
 Future<void> login(WidgetTester tester, {String password = 'right-pass'}) async {
   await tester.enterText(find.byType(TextField).at(0), 'hong');
   await tester.enterText(find.byType(TextField).at(1), password);
@@ -204,14 +253,14 @@ void main() {
       await login(tester);
       expect(find.text('HNH Tech'), findsOneWidget);
       expect(find.text('오늘 10명 중 8명이 일하고 있어요'), findsOneWidget);
-      await tapText(tester, find.text('직원 기록').first);
+      await ceoMenu(tester, '직원 기록');
       expect(find.text('정상출근'), findsNWidgets(8));
       expect(find.text('지각'), findsOneWidget);
       expect(find.text('기록 없음'), findsOneWidget);
-      await tapText(tester, find.text('직원 관리').first);
+      await ceoMenu(tester, '직원 관리');
       await tapText(tester, find.text('직원 1'));
       expect(find.text('a@b.co'), findsOneWidget);
-      await tapText(tester, find.text('공지사항').first);
+      await ceoMenu(tester, '공지사항');
       await tapText(tester, find.text('공지 등록'));
       await tester.tap(find.text('등록 완료'));
       await tester.pump();
@@ -327,7 +376,7 @@ void main() {
       await open(tester, FakeServer('ceo')..staff = [], size: size);
       await login(tester);
       expect(find.text('아직 가입한 직원이 없어요. 아래에서 초대해보세요.'), findsOneWidget);
-      await tapText(tester, find.text('직원 관리').first);
+      await ceoMenu(tester, '직원 관리');
       expect(find.text('아직 가입한 직원이 없어요'), findsOneWidget);
     });
   }
@@ -350,7 +399,7 @@ void main() {
     await tapText(tester, find.text('직원 초대하기'));
     expect(find.text('HNH-TESTCODE'), findsOneWidget);
     await tapText(tester, find.text('확인'));
-    await tapText(tester, find.text('직원 관리').last);
+    await ceoMenu(tester, '직원 관리');
     await tester.tap(find.byTooltip('직원 1 삭제'));
     await tester.pumpAndSettle();
     await tapText(tester, find.text('삭제'));
@@ -377,7 +426,7 @@ void main() {
     final server = FakeServer('ceo');
     await open(tester, server);
     await login(tester);
-    await tapText(tester, find.text('공지사항').last);
+    await ceoMenu(tester, '공지사항');
     await tapText(tester, find.text('공지 등록'));
     await tester.enterText(find.byType(TextField).at(0), ' 워크샵 안내 ');
     await tester.enterText(find.byType(TextField).at(1), '첫 줄\n둘째 줄');
@@ -415,8 +464,119 @@ void main() {
   testWidgets('공지가 없는 회사도 열린다', (tester) async {
     await open(tester, FakeServer('ceo')..notices = []);
     await login(tester);
-    await tapText(tester, find.text('공지사항').last);
+    await ceoMenu(tester, '공지사항');
     expect(find.text('등록된 공지사항이 없습니다.'), findsOneWidget);
+  });
+
+  testWidgets('연차를 신청하고 대기 중에 취소한다', (tester) async {
+    final server = FakeServer('employee');
+    await open(tester, server);
+    await login(tester);
+    await tapText(tester, find.text('신청'));
+    expect(find.textContaining('신청한 내역이 없어요.'), findsOneWidget);
+    await tapText(tester, find.text('새 신청'));
+    expect(find.text('종료일'), findsOneWidget);
+    await tester.tap(find.byTooltip('다음 날').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), ' 여행 ');
+    await tapText(tester, find.text('신청하기'));
+    final today = koreaNow();
+    expect(server.bodies['POST /requests'], {
+      'kind': 'leave',
+      'startDate': dateKey(today),
+      'endDate': dateKey(DateTime.utc(today.year, today.month, today.day + 1)),
+      'reason': '여행',
+    });
+    expect(find.text('대기 중'), findsOneWidget);
+    await waitForMessage(tester);
+    await tapText(tester, find.text('신청 취소'));
+    await tapText(tester, find.text('신청 취소').last);
+    expect(server.requests, contains('DELETE /requests/1'));
+    expect(find.text('대기 중'), findsNothing);
+  });
+
+  testWidgets('종료일이 빠르거나 정정 시각이 없으면 보내지 않는다', (tester) async {
+    final server = FakeServer('employee');
+    await open(tester, server);
+    await login(tester);
+    await tapText(tester, find.text('신청'));
+    await tapText(tester, find.text('새 신청'));
+    await tester.tap(find.byTooltip('이전 날').last);
+    await tester.pumpAndSettle();
+    await tapText(tester, find.text('신청하기'));
+    expect(find.text('종료일이 시작일보다 빨라요.'), findsOneWidget);
+    await waitForMessage(tester);
+    await tapText(tester, find.text('기록 정정'));
+    expect(find.text('종료일'), findsNothing);
+    await tapText(tester, find.text('신청하기'));
+    expect(find.text('출근과 퇴근 시각을 모두 골라주세요.'), findsOneWidget);
+    expect(server.requests, isNot(contains('POST /requests')));
+  });
+
+  testWidgets('기록에서 정정을 신청하면 지금 시각이 채워지고, 달력에 휴가가 나온다', (tester) async {
+    final now = koreaNow();
+    final month = dateKey(now).substring(0, 7);
+    final server = FakeServer('employee')
+      ..plans = [
+        {'kind': 'leave', 'startDate': '$month-03', 'endDate': '$month-04'},
+        {'kind': 'half_pm', 'startDate': '$month-01', 'endDate': '$month-01'},
+      ];
+    await open(tester, server);
+    await login(tester);
+    await tapText(tester, find.text('기록'));
+    expect(find.text('휴가'), findsNWidgets(2));
+    await tapText(tester, find.text('1'));
+    expect(find.text('오후 반차'), findsOneWidget);
+    await scrollTo(tester, find.text('기록 정정 신청'), 100);
+    await tapText(tester, find.text('기록 정정 신청'));
+    expect(find.text('09:00'), findsOneWidget);
+    expect(find.text('18:00'), findsOneWidget);
+    await tapText(tester, find.text('18:00'));
+    expect(find.text('퇴근 시각'), findsOneWidget);
+    await tapText(tester, find.text('확인'));
+    await tapText(tester, find.text('신청하기'));
+    expect(server.bodies['POST /requests'], {
+      'kind': 'correction',
+      'date': '$month-01',
+      'checkIn': '09:00',
+      'checkOut': '18:00',
+      'reason': '',
+    });
+  });
+
+  for (final size in [phone, desktop]) {
+    testWidgets('사장이 신청을 승인하고 승인을 취소한다 (${size.width.toInt()})', (tester) async {
+      final server = FakeServer('ceo')
+        ..work = [FakeServer.request(1, 'leave'), FakeServer.request(2, 'correction')];
+      await open(tester, server, size: size);
+      await login(tester);
+      await tapText(tester, find.text('확인할 신청 2건'));
+      expect(find.text('직원 1 · 연차'), findsOneWidget);
+      expect(find.text('09:40 - --:--'), findsOneWidget);
+      expect(find.text('09:00 - 18:00'), findsOneWidget);
+      await tapText(tester, find.text('승인').first);
+      expect(server.bodies['PATCH /company/requests/1'], {'status': 'approved'});
+      expect(find.text('직원 1 · 연차'), findsNothing);
+      await waitForMessage(tester);
+      await tapText(tester, find.text('처리 완료'));
+      await tapText(tester, find.text('승인 취소'));
+      await tapText(tester, find.text('승인 취소').last);
+      expect(server.bodies['PATCH /company/requests/1'], {'status': 'rejected'});
+      expect(find.text('거절'), findsOneWidget);
+    });
+  }
+
+  testWidgets('승인된 휴가와 외근이 현황과 기록에 나온다', (tester) async {
+    await open(tester, FakeServer('ceo')..staffPlans = ['half_am'], size: desktop);
+    await login(tester);
+    Finder inTable(String text) => find.descendant(of: find.byType(Table), matching: find.text(text));
+    expect(inTable('휴가'), findsOneWidget);
+    expect(inTable('오전반차'), findsOneWidget);
+    // 메모에 상태와 같은 말을 되풀이하지 않는다
+    expect(inTable('외근'), findsOneWidget);
+    expect(find.text('오늘 10명 중 8명이 일하고 있어요'), findsOneWidget);
+    await ceoMenu(tester, '직원 기록');
+    expect(inTable('오전반차'), findsOneWidget);
   });
 
   testWidgets('연락처를 서버에 저장한다', (tester) async {
