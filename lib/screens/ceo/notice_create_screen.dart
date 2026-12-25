@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../data/api.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_loader.dart';
 import '../../widgets/app_parts.dart';
 
 class NoticeCreateScreen extends StatefulWidget {
@@ -14,7 +17,9 @@ class _NoticeCreateScreenState extends State<NoticeCreateScreen> {
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _contentController = TextEditingController();
 
-  void _submitNotice() {
+  bool _isBusy = false;
+
+  Future<void> _submitNotice() async {
     final title = _titleController.text.trim();
     final content = _contentController.text.trim();
 
@@ -23,12 +28,15 @@ class _NoticeCreateScreenState extends State<NoticeCreateScreen> {
       return;
     }
 
-    // Return the new notice data to the previous screen
-    Navigator.pop(context, {
-      'title': title,
-      'content': content,
-      'date': '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}-${DateTime.now().day.toString().padLeft(2, '0')}',
-    });
+    setState(() => _isBusy = true);
+    try {
+      await ApiScope.of(context).createNotice(title: title, content: content);
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isBusy = false);
+      showAppMessage(context, errorText(error));
+    }
   }
 
   @override
@@ -47,7 +55,7 @@ class _NoticeCreateScreenState extends State<NoticeCreateScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AppField(label: '제목', hint: '제목을 입력하세요', controller: _titleController),
+            AppField(label: '제목', hint: '제목을 입력하세요', controller: _titleController, inputFormatters: [LengthLimitingTextInputFormatter(100)]),
             const SizedBox(height: 14),
             Expanded(
               child: AppField(
@@ -55,10 +63,11 @@ class _NoticeCreateScreenState extends State<NoticeCreateScreen> {
                 hint: '공지할 내용을 입력하세요',
                 controller: _contentController,
                 fill: true,
+                inputFormatters: [LengthLimitingTextInputFormatter(5000)],
               ),
             ),
             const SizedBox(height: 20),
-            AppButton.primary('등록 완료', onPressed: _submitNotice),
+            AppButton.primary(_isBusy ? '등록 중…' : '등록 완료', onPressed: _isBusy ? null : _submitNotice),
           ],
         ),
       ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../data/api.dart';
 import '../../data/attendance.dart';
+import '../../data/notice.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_loader.dart';
@@ -8,7 +9,7 @@ import '../../widgets/app_parts.dart';
 import '../../widgets/clock_widget.dart';
 import '../../widgets/iso/office_scene.dart';
 
-typedef _HomeData = ({WorkDay? today, Map<String, WorkDay> days});
+typedef _HomeData = ({WorkDay? today, Map<String, WorkDay> days, List<Notice>? notices});
 
 class EmployeeHomeView extends StatefulWidget {
   const EmployeeHomeView({super.key});
@@ -18,37 +19,18 @@ class EmployeeHomeView extends StatefulWidget {
 }
 
 class _EmployeeHomeViewState extends State<EmployeeHomeView> {
-  String? _expandedNoticeId;
+  int? _expandedNoticeId;
   bool _isBusy = false;
-
-  // 공지사항 API가 생기기 전까지 쓰는 예시
-  final List<Map<String, String>> _recentNotices = [
-    {
-      'id': 'home_notice_0',
-      'title': '이번주 금요일 단축근무 안내',
-      'date': '2023-10-27',
-      'content': '이번주 금요일은 회사 창립기념일로 인해 단축근무가 실시됩니다. 오후 3시 이후 자유롭게 퇴근하시면 됩니다.',
-    },
-    {
-      'id': 'home_notice_1',
-      'title': '11월 워크샵 일정 안내',
-      'date': '2023-10-25',
-      'content': '11월 10일~11일 양일간 팀 워크샵이 진행될 예정입니다. 장소 및 세부일정은 추후 공지드리겠습니다.',
-    },
-    {
-      'id': 'home_notice_2',
-      'title': '사내 주차장 이용 안내',
-      'date': '2023-10-23',
-      'content': '지하 2층 주차장 공사로 인해 11월 한 달간 지하 1층만 이용 가능합니다. 외부 주차장 이용 시 주차비를 지원합니다.',
-    },
-  ];
 
   Future<_HomeData> _load(Api api) async {
     final now = koreaNow();
     final monday = DateTime.utc(now.year, now.month, now.day - now.weekday + 1);
     final months = [now, if (monday.month != now.month) monday];
+    // 공지를 못 불러와도 출퇴근은 할 수 있어야 한다.
+    final notices = api.notices(limit: 3).then<List<Notice>?>((page) => page.notices, onError: (_) => null);
     final results = await Future.wait<Object?>([api.today(), ...months.map(api.month)]);
     return (
+      notices: await notices,
       today: results.first as WorkDay?,
       days: {for (final month in results.skip(1)) ...month as Map<String, WorkDay>},
     );
@@ -208,18 +190,22 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
           const SizedBox(height: 28),
           Text('최근 공지사항', style: AppText.heading),
           const SizedBox(height: 10),
-          for (final notice in _recentNotices)
+          if (data.notices == null)
+            Text('공지사항을 불러오지 못했어요. 아래로 당겨 다시 시도해주세요.', style: AppText.caption)
+          else if (data.notices!.isEmpty)
+            Text('등록된 공지사항이 없습니다.', style: AppText.caption),
+          for (final notice in data.notices ?? const <Notice>[])
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: AppExpandable(
-                title: notice['title']!,
-                subtitle: notice['date']!,
+                title: notice.title,
+                subtitle: notice.date,
                 monoSubtitle: true,
-                expanded: _expandedNoticeId == notice['id'],
+                expanded: _expandedNoticeId == notice.id,
                 onToggle: () => setState(() {
-                  _expandedNoticeId = _expandedNoticeId == notice['id'] ? null : notice['id'];
+                  _expandedNoticeId = _expandedNoticeId == notice.id ? null : notice.id;
                 }),
-                details: [Text(notice['content']!, style: AppText.body)],
+                details: [Text(notice.content, style: AppText.body)],
               ),
             ),
         ],

@@ -5,9 +5,9 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_parts.dart';
 import '../../widgets/profile_sheet.dart';
+import '../notice_view.dart';
 import 'employee_history_view.dart';
 import 'employee_home_view.dart';
-import 'employee_notice_view.dart';
 
 class EmployeeMainScreen extends StatefulWidget {
   const EmployeeMainScreen({super.key});
@@ -53,7 +53,7 @@ class _EmployeeMainScreenState extends State<EmployeeMainScreen> {
                 child: switch (_selectedIndex) {
                   0 => const EmployeeHomeView(),
                   1 => const EmployeeHistoryView(),
-                  _ => const EmployeeNoticeView(),
+                  _ => const NoticeView(),
                 },
               ),
             ],

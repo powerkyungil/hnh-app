@@ -5,10 +5,10 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_parts.dart';
 import '../../widgets/profile_sheet.dart';
+import '../notice_view.dart';
 import 'ceo_employee_view.dart';
 import 'ceo_history_view.dart';
 import 'ceo_home_view.dart';
-import 'ceo_notice_view.dart';
 
 class CeoMainScreen extends StatefulWidget {
   const CeoMainScreen({super.key});
@@ -42,7 +42,7 @@ class _CeoMainScreenState extends State<CeoMainScreen> {
       0 => CeoHomeView(onNavigate: _onItemTapped),
       1 => const CeoHistoryView(),
       2 => const CeoEmployeeView(),
-      _ => const CeoNoticeView(),
+      _ => const NoticeView(canEdit: true),
     };
 
     return Scaffold(

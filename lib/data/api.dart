@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'attendance.dart';
 import 'employee.dart';
+import 'notice.dart';
 import 'token_store.dart';
 
 /// 기본은 운영 서버다. 개발할 때는 실제 데이터를 건드리지 않도록
@@ -147,6 +148,20 @@ class Api {
   }
 
   Future<void> removeEmployee(int id) => _send('DELETE', '/company/employees/$id');
+
+  /// [before]보다 먼저 올라온 공지를 최신순으로 받는다.
+  Future<NoticePage> notices({int limit = 20, int? before}) async {
+    final result = await _send('GET', '/notices', query: {'limit': '$limit', 'before': ?before?.toString()});
+    return (
+      notices: (result['notices'] as List).cast<Map<String, dynamic>>().map(Notice.fromJson).toList(),
+      hasMore: result['hasMore'] as bool,
+    );
+  }
+
+  Future<void> createNotice({required String title, required String content}) =>
+      _send('POST', '/notices', body: {'title': title, 'content': content});
+
+  Future<void> deleteNotice(int id) => _send('DELETE', '/notices/$id');
 
   Future<Map<String, dynamic>> _send(
     String method,
