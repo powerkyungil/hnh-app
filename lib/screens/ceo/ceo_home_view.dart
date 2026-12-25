@@ -9,6 +9,7 @@ import '../../widgets/app_loader.dart';
 import '../../widgets/app_parts.dart';
 import '../../widgets/clock_widget.dart';
 import '../../widgets/iso/seat_map.dart';
+import 'workplace_screen.dart';
 
 typedef _HomeData = ({List<Employee> employees, int pending});
 
@@ -27,7 +28,7 @@ class _CeoHomeViewState extends State<CeoHomeView> {
   Future<void> _showInvite() async {
     final String code;
     try {
-      code = await ApiScope.of(context).companyCode();
+      code = (await ApiScope.of(context).company()).code;
     } catch (error) {
       if (mounted) showAppMessage(context, errorText(error));
       return;
@@ -177,6 +178,13 @@ class _CeoHomeViewState extends State<CeoHomeView> {
                     icon: AppIcons.plus,
                     color: AppColors.work,
                     onPressed: _showInvite,
+                  ),
+                  AppButton(
+                    '출근 위치',
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(builder: (_) => const WorkplaceScreen()),
+                    ),
                   ),
                   AppButton('새로고침', onPressed: reload),
                   AppButton('직원 기록', onPressed: () => widget.onNavigate(1)),

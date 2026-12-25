@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hnh_app/data/api.dart';
 import 'package:hnh_app/data/attendance.dart';
 import 'package:hnh_app/data/employee.dart';
+import 'package:hnh_app/data/location.dart';
 import 'package:hnh_app/data/token_store.dart';
 import 'package:hnh_app/main.dart';
 import 'package:hnh_app/widgets/iso/seat_map.dart';
@@ -39,6 +40,8 @@ class FakeServer {
   ];
   bool noticesDown = false;
   bool temporary = false;
+  Map<String, dynamic>? workplace;
+  bool tooFar = false;
   List<String> staffPlans = [];
   List<Map<String, dynamic>> plans = [];
   List<Map<String, dynamic>> work = [];
@@ -124,7 +127,9 @@ class FakeServer {
           }
         ),
       'POST /company/employees/1/password-reset' => (200, {'loginId': 'hong1', 'temporaryPassword': 'abcde23456'}),
-      'GET /attendance/today' => (200, {'attendance': today}),
+      'GET /attendance/today' => (200, {'attendance': today, 'locationRequired': workplace != null}),
+      'POST /attendance/check-in' when tooFar =>
+        (403, _error('TOO_FAR', '회사에서 약 320m 떨어져 있습니다. 100m 안에서 출근해주세요.')),
       'POST /attendance/check-in' => (201, today = day(dateKey(koreaNow()), 'working')),
       'POST /attendance/check-out' => (200, today = {...today!, 'status': 'done', 'checkOut': DateTime.now().toUtc().toIso8601String()}),
       'GET /attendance' => (
@@ -140,7 +145,8 @@ class FakeServer {
             'plans': plans,
           }
         ),
-      'GET /company' => (200, {'code': 'HNH-TESTCODE'}),
+      'GET /company' => (200, {'code': 'HNH-TESTCODE', 'workplace': workplace}),
+      'PATCH /company' => (200, {'workplace': workplace = bodies[key]!['workplace'] as Map<String, dynamic>?}),
       'GET /company/employees' => (
           200,
           {
@@ -192,11 +198,19 @@ class FakeServer {
 const phone = Size(390, 844);
 const desktop = Size(1440, 900);
 
-Future<Api> open(WidgetTester tester, FakeServer server, {Size size = phone, MemoryStore? store}) async {
+Future<Api> open(WidgetTester tester, FakeServer server, {
+  Size size = phone,
+  MemoryStore? store,
+  Future<CurrentLocation> Function()? locate,
+}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
-  final api = Api(client: MockClient(server.handle), store: store ?? MemoryStore());
+  final api = Api(
+    client: MockClient(server.handle),
+    store: store ?? MemoryStore(),
+    locate: locate ?? () => throw StateError('위치를 확인하면 안 된다'),
+  );
   await tester.pumpWidget(MyApp(api: api));
   await tester.pumpAndSettle();
   return api;
@@ -289,6 +303,71 @@ void main() {
     await scrollTo(tester, find.text('퇴근 완료'), -100);
     expect(find.text('퇴근 완료'), findsOneWidget);
     expect(find.text('오늘 근무 완료'), findsOneWidget);
+  });
+
+  testWidgets('회사 위치가 있으면 현재 위치를 보내고, 멀면 출근되지 않는다', (tester) async {
+    final server = FakeServer('employee')
+      ..workplace = {'latitude': 37.5, 'longitude': 127, 'radius': 100}
+      ..tooFar = true;
+    Object? problem = const ApiException('LOCATION', '위치 권한을 허용해야 해요.');
+    await open(tester, server, locate: () async {
+      if (problem != null) throw problem;
+      return (latitude: 37.503, longitude: 127.0, accuracy: 12.5);
+    });
+    await login(tester);
+
+    Future<void> press(String message) async {
+      await tapText(tester, find.text('출근하기'));
+      expect(find.textContaining('위치는 저장하지 않아요.'), findsOneWidget);
+      await tapText(tester, find.text('출근하기').last);
+      expect(find.text(message), findsOneWidget);
+      await waitForMessage(tester);
+    }
+
+    await press('위치 권한을 허용해야 해요.');
+    expect(server.requests, isNot(contains('POST /attendance/check-in')));
+    problem = null;
+    await press('회사에서 약 320m 떨어져 있습니다. 100m 안에서 출근해주세요.');
+    expect(server.bodies['POST /attendance/check-in'], {
+      'location': {'latitude': 37.503, 'longitude': 127.0, 'accuracy': 12.5},
+    });
+    await scrollTo(tester, find.text('출근 전'), -100);
+    expect(find.text('출근 전'), findsOneWidget);
+    server.tooFar = false;
+    await press('출근 처리가 완료되었어요 🎉');
+    await scrollTo(tester, find.text('근무 중'), -100);
+    expect(find.text('근무 중'), findsOneWidget);
+  });
+
+  testWidgets('사장이 현재 위치와 거리로 출근 위치를 정하고 끈다', (tester) async {
+    final server = FakeServer('ceo');
+    var accuracy = 1500.0;
+    await open(tester, server, locate: () async => (latitude: 37.5, longitude: 127.25, accuracy: accuracy));
+    await login(tester);
+    Future<void> openScreen() async {
+      await scrollTo(tester, find.text('출근 위치'), 200);
+      await tapText(tester, find.text('출근 위치'));
+    }
+
+    await openScreen();
+    expect(find.textContaining('아직 정하지 않아서'), findsOneWidget);
+    await tapText(tester, find.text('저장하기'));
+    expect(server.requests, isNot(contains('PATCH /company')));
+    await tapText(tester, find.text('현재 위치를 회사로 지정'));
+    expect(find.textContaining('위치가 정확하지 않아요.'), findsOneWidget);
+    await waitForMessage(tester);
+    accuracy = 12.5;
+    await tapText(tester, find.text('현재 위치를 회사로 지정'));
+    expect(find.textContaining('오차는 약 13m'), findsOneWidget);
+    await tapText(tester, find.text('200m'));
+    await tapText(tester, find.text('저장하기'));
+    expect(server.workplace, {'latitude': 37.5, 'longitude': 127.25, 'radius': 200});
+    await waitForMessage(tester);
+
+    await openScreen();
+    expect(find.text('회사 위치가 정해져 있어요.'), findsOneWidget);
+    await tapText(tester, find.text('위치 제한 끄기'));
+    expect(server.workplace, isNull);
   });
 
   testWidgets('출근이 실패하면 출근 전으로 남고 이유를 보여준다', (tester) async {

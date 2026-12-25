@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart' hide Page;
 import 'package:http/http.dart' as http;
 import 'attendance.dart';
 import 'employee.dart';
+import 'location.dart';
 import 'notice.dart';
 import 'page.dart';
 import 'token_store.dart';
@@ -56,13 +57,20 @@ class Api {
   final Uri _base;
   String? _token;
 
+  /// 현재 위치 확인. 테스트에서만 바꾼다.
+  final Future<CurrentLocation> Function() locate;
+
   CurrentUser? user;
 
   /// 로그인이 만료됐을 때 불린다.
   VoidCallback? onSessionExpired;
 
-  Api({http.Client? client, TokenStore store = const SecureTokenStore(), String baseUrl = _defaultUrl})
-      : _client = client ?? http.Client(),
+  Api({
+    http.Client? client,
+    TokenStore store = const SecureTokenStore(),
+    String baseUrl = _defaultUrl,
+    this.locate = findCurrentLocation,
+  })  : _client = client ?? http.Client(),
         _store = store,
         _base = Uri.parse(baseUrl);
 
@@ -131,12 +139,27 @@ class Api {
     );
   }
 
-  Future<WorkDay?> today() async {
-    final day = (await _send('GET', '/attendance/today'))['attendance'];
-    return day == null ? null : WorkDay.fromJson(day as Map<String, dynamic>);
+  Future<({WorkDay? day, bool locationRequired})> today() async {
+    final result = await _send('GET', '/attendance/today');
+    final day = result['attendance'];
+    return (
+      day: day == null ? null : WorkDay.fromJson(day as Map<String, dynamic>),
+      locationRequired: result['locationRequired'] as bool,
+    );
   }
 
-  Future<void> checkIn() => _send('POST', '/attendance/check-in');
+  /// 거리는 서버가 확인한다. [withLocation]이면 현재 위치를 함께 보낸다.
+  Future<void> checkIn({required bool withLocation}) async {
+    final location = withLocation ? await locate() : null;
+    await _send('POST', '/attendance/check-in', body: {
+      if (location != null)
+        'location': {
+          'latitude': location.latitude,
+          'longitude': location.longitude,
+          'accuracy': location.accuracy,
+        },
+    });
+  }
 
   Future<void> checkOut() => _send('POST', '/attendance/check-out');
 
@@ -144,7 +167,27 @@ class Api {
         await _send('GET', '/attendance', query: {'month': dateKey(date).substring(0, 7)}),
       );
 
-  Future<String> companyCode() async => (await _send('GET', '/company'))['code'] as String;
+  Future<({String code, Workplace? workplace})> company() async {
+    final result = await _send('GET', '/company');
+    final place = result['workplace'] as Map<String, dynamic>?;
+    return (
+      code: result['code'] as String,
+      workplace: place == null
+          ? null
+          : (
+              latitude: (place['latitude'] as num).toDouble(),
+              longitude: (place['longitude'] as num).toDouble(),
+              radius: place['radius'] as int,
+            ),
+    );
+  }
+
+  /// null이면 위치 제한을 끈다.
+  Future<void> setWorkplace(Workplace? place) => _send('PATCH', '/company', body: {
+        'workplace': place == null
+            ? null
+            : {'latitude': place.latitude, 'longitude': place.longitude, 'radius': place.radius},
+      });
 
   Future<List<Employee>> employeesOn(DateTime date) async {
     final result = await _send('GET', '/company/attendance', query: {'date': dateKey(date)});
