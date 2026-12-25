@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../theme/tokens.dart';
+import '../../widgets/app_button.dart';
+import '../../widgets/app_parts.dart';
 
 class NoticeCreateScreen extends StatefulWidget {
   const NoticeCreateScreen({super.key});
@@ -16,12 +19,7 @@ class _NoticeCreateScreenState extends State<NoticeCreateScreen> {
     final content = _contentController.text.trim();
 
     if (title.isEmpty || content.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('제목과 내용을 모두 입력해주세요.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      showAppMessage(context, '제목과 내용을 모두 입력해주세요.');
       return;
     }
 
@@ -42,80 +40,26 @@ class _NoticeCreateScreenState extends State<NoticeCreateScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF2F4F6),
-      appBar: AppBar(
-        title: const Text('공지사항 등록'),
-        backgroundColor: const Color(0xFFF2F4F6),
-        elevation: 0,
-        centerTitle: false,
-        iconTheme: const IconThemeData(color: Color(0xFF191F28)),
-        titleTextStyle: const TextStyle(
-          color: Color(0xFF191F28),
-          fontSize: 20,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: TextField(
-                  controller: _titleController,
-                  style: const TextStyle(fontSize: 18, color: Color(0xFF191F28), fontWeight: FontWeight.w600),
-                  decoration: const InputDecoration(
-                    hintText: '제목을 입력하세요',
-                    hintStyle: TextStyle(color: Color(0xFF8B95A1), fontSize: 18, fontWeight: FontWeight.w500),
-                    contentPadding: EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                    border: InputBorder.none,
-                  ),
-                ),
+    return FormScaffold(
+      title: '공지사항 등록',
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(AppSizes.page, 12, AppSizes.page, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppField(label: '제목', hint: '제목을 입력하세요', controller: _titleController),
+            const SizedBox(height: 14),
+            Expanded(
+              child: AppField(
+                label: '내용',
+                hint: '공지할 내용을 입력하세요',
+                controller: _contentController,
+                fill: true,
               ),
-              const SizedBox(height: 16),
-              Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: TextField(
-                    controller: _contentController,
-                    maxLines: null,
-                    expands: true,
-                    textAlignVertical: TextAlignVertical.top,
-                    style: const TextStyle(fontSize: 16, color: Color(0xFF333D4B)),
-                    decoration: const InputDecoration(
-                      hintText: '공지할 내용을 입력하세요',
-                      hintStyle: TextStyle(color: Color(0xFF8B95A1), fontSize: 16),
-                      contentPadding: EdgeInsets.all(20),
-                      border: InputBorder.none,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                height: 56,
-                child: ElevatedButton(
-                  onPressed: _submitNotice,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF34C759),
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  ),
-                  child: const Text('등록 완료', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                ),
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 20),
+            AppButton.primary('등록 완료', onPressed: _submitNotice),
+          ],
         ),
       ),
     );

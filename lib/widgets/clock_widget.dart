@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 
+/// 현재 시각이 바뀔 때마다(분 단위) [builder]를 다시 그린다.
 class ClockWidget extends StatefulWidget {
-  final TextStyle textStyle;
-  const ClockWidget({super.key, required this.textStyle});
+  final Widget Function(BuildContext context, DateTime now) builder;
+  const ClockWidget({super.key, required this.builder});
 
   @override
   State<ClockWidget> createState() => _ClockWidgetState();
@@ -18,10 +19,9 @@ class _ClockWidgetState extends State<ClockWidget> {
     super.initState();
     _currentTime = DateTime.now();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (mounted) {
-        setState(() {
-          _currentTime = DateTime.now();
-        });
+      final now = DateTime.now();
+      if (mounted && (now.minute != _currentTime.minute || now.hour != _currentTime.hour)) {
+        setState(() => _currentTime = now);
       }
     });
   }
@@ -33,10 +33,5 @@ class _ClockWidgetState extends State<ClockWidget> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final t = _currentTime;
-    final formattedTime = '${t.year}.${t.month.toString().padLeft(2, '0')}.${t.day.toString().padLeft(2, '0')} '
-        '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:${t.second.toString().padLeft(2, '0')}';
-    return Text(formattedTime, style: widget.textStyle);
-  }
+  Widget build(BuildContext context) => widget.builder(context, DateTime.now());
 }
