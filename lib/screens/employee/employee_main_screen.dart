@@ -8,6 +8,7 @@ import '../../widgets/profile_sheet.dart';
 import '../notice_view.dart';
 import 'employee_history_view.dart';
 import 'employee_home_view.dart';
+import 'employee_request_view.dart';
 
 class EmployeeMainScreen extends StatefulWidget {
   const EmployeeMainScreen({super.key});
@@ -53,6 +54,7 @@ class _EmployeeMainScreenState extends State<EmployeeMainScreen> {
                 child: switch (_selectedIndex) {
                   0 => const EmployeeHomeView(),
                   1 => const EmployeeHistoryView(),
+                  2 => const EmployeeRequestView(),
                   _ => const NoticeView(),
                 },
               ),
@@ -61,7 +63,7 @@ class _EmployeeMainScreenState extends State<EmployeeMainScreen> {
         ),
       ),
       bottomNavigationBar: AppBottomNav(
-        labels: const ['홈', '기록', '공지사항'],
+        labels: const ['홈', '기록', '신청', '공지사항'],
         index: _selectedIndex,
         onChanged: _onItemTapped,
         maxWidth: AppSizes.phoneWidth,

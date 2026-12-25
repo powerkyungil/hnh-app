@@ -464,7 +464,10 @@ class AppNavItem extends StatelessWidget {
 }
 
 void showAppMessage(BuildContext context, String message) {
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  // 앞의 알림이 남아 있으면 지금 한 일과 다른 말이 보인다.
+  ScaffoldMessenger.of(context)
+    ..clearSnackBars()
+    ..showSnackBar(SnackBar(content: Text(message)));
 }
 
 Future<void> showDeleteDialog(
@@ -472,6 +475,8 @@ Future<void> showDeleteDialog(
   required String title,
   required String message,
   required VoidCallback onDelete,
+  String dismissLabel = '취소',
+  String confirmLabel = '삭제',
 }) =>
     showDialog<void>(
       context: context,
@@ -480,9 +485,9 @@ Future<void> showDeleteDialog(
         content: Text(message, style: AppText.body),
         actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         actions: [
-          AppButton('취소', onPressed: () => Navigator.pop(ctx)),
+          AppButton(dismissLabel, onPressed: () => Navigator.pop(ctx)),
           AppButton(
-            '삭제',
+            confirmLabel,
             color: AppColors.absent,
             onPressed: () {
               Navigator.pop(ctx);

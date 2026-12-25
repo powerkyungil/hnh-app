@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../data/api.dart';
 import '../../data/attendance.dart';
 import '../../data/notice.dart';
+import '../../data/work_request.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_loader.dart';
@@ -9,7 +10,12 @@ import '../../widgets/app_parts.dart';
 import '../../widgets/clock_widget.dart';
 import '../../widgets/iso/office_scene.dart';
 
-typedef _HomeData = ({WorkDay? today, Map<String, WorkDay> days, List<Notice>? notices});
+typedef _HomeData = ({
+  WorkDay? today,
+  Map<String, WorkDay> days,
+  Map<String, List<RequestKind>> plans,
+  List<Notice>? notices,
+});
 
 class EmployeeHomeView extends StatefulWidget {
   const EmployeeHomeView({super.key});
@@ -27,12 +33,13 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
     final monday = DateTime.utc(now.year, now.month, now.day - now.weekday + 1);
     final months = [now, if (monday.month != now.month) monday];
     // 공지를 못 불러와도 출퇴근은 할 수 있어야 한다.
-    final notices = api.notices(limit: 3).then<List<Notice>?>((page) => page.notices, onError: (_) => null);
+    final notices = api.notices(limit: 3).then<List<Notice>?>((page) => page.items, onError: (_) => null);
     final results = await Future.wait<Object?>([api.today(), ...months.map(api.month)]);
     return (
       notices: await notices,
       today: results.first as WorkDay?,
-      days: {for (final month in results.skip(1)) ...month as Map<String, WorkDay>},
+      days: {for (final month in results.skip(1)) ...(month as MonthRecord).days},
+      plans: {for (final month in results.skip(1)) ...(month as MonthRecord).plans},
     );
   }
 
@@ -129,7 +136,10 @@ class _EmployeeHomeViewState extends State<EmployeeHomeView> {
       WorkStatus.working => ('근무 중', AppColors.work),
       WorkStatus.done => ('퇴근 완료', AppColors.select),
     };
+    final plans = data.plans[dateKey(now)] ?? const <RequestKind>[];
     final hint = switch (status) {
+      WorkStatus.before when plans.isNotEmpty =>
+        '오늘은 ${plans.map((plan) => plan.label).join(', ')} 일정이 있어요',
       WorkStatus.before => '출근하면 근무 시간이 기록돼요',
       WorkStatus.working => '${clockText(today!.start)}에 출근했어요. 지금까지 ${hoursSentence(worked!)} 근무',
       WorkStatus.done =>

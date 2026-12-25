@@ -10,6 +10,3 @@ class Notice {
         content = json['content'] as String,
         date = json['date'] as String;
 }
-
-/// 최신순으로 나눠 받은 공지
-typedef NoticePage = ({List<Notice> notices, bool hasMore});

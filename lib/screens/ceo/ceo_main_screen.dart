@@ -9,6 +9,7 @@ import '../notice_view.dart';
 import 'ceo_employee_view.dart';
 import 'ceo_history_view.dart';
 import 'ceo_home_view.dart';
+import 'ceo_request_view.dart';
 
 class CeoMainScreen extends StatefulWidget {
   const CeoMainScreen({super.key});
@@ -18,7 +19,10 @@ class CeoMainScreen extends StatefulWidget {
 }
 
 class _CeoMainScreenState extends State<CeoMainScreen> {
-  static const _menu = ['오늘 현황', '직원 기록', '직원 관리', '공지사항'];
+  static const _menu = ['오늘 현황', '직원 기록', '직원 관리', '직원 신청', '공지사항'];
+
+  /// 휴대폰 아래쪽 메뉴는 좁아서 짧게 쓴다.
+  static const _shortMenu = ['현황', '기록', '직원', '신청', '공지'];
 
   int _selectedIndex = 0;
   late final String _companyName = ApiScope.of(context).user!.company;
@@ -42,6 +46,7 @@ class _CeoMainScreenState extends State<CeoMainScreen> {
       0 => CeoHomeView(onNavigate: _onItemTapped),
       1 => const CeoHistoryView(),
       2 => const CeoEmployeeView(),
+      3 => const CeoRequestView(),
       _ => const NoticeView(canEdit: true),
     };
 
@@ -107,7 +112,7 @@ class _CeoMainScreenState extends State<CeoMainScreen> {
       ),
       bottomNavigationBar: wide
           ? null
-          : AppBottomNav(labels: _menu, index: _selectedIndex, onChanged: _onItemTapped),
+          : AppBottomNav(labels: _shortMenu, index: _selectedIndex, onChanged: _onItemTapped),
     );
   }
 }

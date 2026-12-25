@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import '../../data/api.dart';
 import '../../data/attendance.dart';
+import '../../data/work_request.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_loader.dart';
 import '../../widgets/app_parts.dart';
 import '../../widgets/date_bar.dart';
+import 'request_create_screen.dart';
 
 class EmployeeHistoryView extends StatefulWidget {
   const EmployeeHistoryView({super.key});
@@ -19,7 +21,7 @@ class _EmployeeHistoryViewState extends State<EmployeeHistoryView> {
   DateTime _selectedDate = koreaNow();
 
   /// 'YYYY-MM'을 키로 하는, 이미 불러온 달
-  final Map<String, Map<String, WorkDay>> _months = {};
+  final Map<String, MonthRecord> _months = {};
   String? _problem;
 
   String get _monthKey => dateKey(_selectedDate).substring(0, 7);
@@ -40,8 +42,8 @@ class _EmployeeHistoryViewState extends State<EmployeeHistoryView> {
     final key = _monthKey;
     if (_problem != null) setState(() => _problem = null);
     try {
-      final days = await ApiScope.of(context).month(_selectedDate);
-      if (mounted) setState(() => _months[key] = days);
+      final record = await ApiScope.of(context).month(_selectedDate);
+      if (mounted) setState(() => _months[key] = record);
     } catch (error) {
       if (mounted && key == _monthKey) setState(() => _problem = errorText(error));
     }
@@ -58,7 +60,9 @@ class _EmployeeHistoryViewState extends State<EmployeeHistoryView> {
     final now = koreaNow();
     final month = _selectedDate.month;
     final loaded = _months[_monthKey];
-    final records = loaded ?? const <String, WorkDay>{};
+    final records = loaded?.days ?? const <String, WorkDay>{};
+    final plans = loaded?.plans ?? const <String, List<RequestKind>>{};
+    final selectedPlans = plans[dateKey(_selectedDate)] ?? const <RequestKind>[];
     final selected = records[dateKey(_selectedDate)];
 
     // 고른 날짜까지의 최근 근무 4일
@@ -101,7 +105,7 @@ class _EmployeeHistoryViewState extends State<EmployeeHistoryView> {
           ],
         ),
         const SizedBox(height: 14),
-        _MonthCalendar(records: records, selected: _selectedDate, now: now, onSelect: _select),
+        _MonthCalendar(records: records, plans: plans, selected: _selectedDate, now: now, onSelect: _select),
         if (_problem != null)
           AppRetry(message: _problem!, onRetry: _load)
         else if (loaded == null)
@@ -117,6 +121,16 @@ class _EmployeeHistoryViewState extends State<EmployeeHistoryView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('$month월 ${_selectedDate.day}일 출근기록', style: AppText.strong),
+                    if (selectedPlans.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final plan in selectedPlans) AppBadge(plan.label, color: _planColor(plan)),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 2),
                     Text(
                       selected == null
@@ -134,6 +148,21 @@ class _EmployeeHistoryViewState extends State<EmployeeHistoryView> {
             ],
           ),
         ),
+        if (loaded != null && dateKey(_selectedDate).compareTo(dateKey(now)) <= 0) ...[
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerRight,
+            child: AppButton(
+              '기록 정정 신청',
+              onPressed: () => openRequestForm(
+                context,
+                kind: RequestKind.correction,
+                date: _selectedDate,
+                record: selected,
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 24),
         Text('최근 근무', style: AppText.heading),
         for (final record in recent.take(4))
@@ -174,13 +203,17 @@ class _EmployeeHistoryViewState extends State<EmployeeHistoryView> {
   }
 }
 
+Color _planColor(RequestKind plan) => plan == RequestKind.field ? AppColors.select : AppColors.wait;
+
 class _MonthCalendar extends StatelessWidget {
   final Map<String, WorkDay> records;
+  final Map<String, List<RequestKind>> plans;
   final DateTime selected;
   final DateTime now;
   final ValueChanged<DateTime> onSelect;
   const _MonthCalendar({
     required this.records,
+    required this.plans,
     required this.selected,
     required this.now,
     required this.onSelect,
@@ -227,10 +260,16 @@ class _MonthCalendar extends StatelessWidget {
   Widget _day(DateTime day) {
     final record = records[dateKey(day)];
     final isSelected = sameDay(day, selected);
-    final tag = record?.mark?.label ?? (sameDay(day, now) ? '오늘' : '');
+    final plan = plans[dateKey(day)]?.first;
+    final planTag = switch (plan) {
+      RequestKind.halfAm || RequestKind.halfPm => '반차',
+      _ => plan?.tag,
+    };
+    final tag = record?.mark?.label ?? planTag ?? (sameDay(day, now) ? '오늘' : '');
     final color = switch (record?.mark) {
       DayMark.late => AppColors.wait,
       DayMark.missing => AppColors.absent,
+      null when plan != null => _planColor(plan),
       null => record == null ? Colors.transparent : AppColors.work,
     };
     return AppPressable(
@@ -239,7 +278,7 @@ class _MonthCalendar extends StatelessWidget {
       strong: isSelected,
       shadow: isSelected,
       quietLine: Colors.transparent,
-      color: isSelected && record == null ? AppColors.panel : color,
+      color: isSelected && record == null && plan == null ? AppColors.panel : color,
       semanticLabel:
           '${day.month}월 ${day.day}일 ${weekdayOf(day)}요일 $tag ${record == null ? '기록 없음' : '근무'}',
       padding: EdgeInsets.zero,
