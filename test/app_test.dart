@@ -38,6 +38,7 @@ class FakeServer {
     for (var i = 45; i >= 1; i--) {'id': i, 'title': '공지 $i', 'content': '$i번 내용', 'date': '2026-12-01'},
   ];
   bool noticesDown = false;
+  bool temporary = false;
   List<String> staffPlans = [];
   List<Map<String, dynamic>> plans = [];
   List<Map<String, dynamic>> work = [];
@@ -108,7 +109,9 @@ class FakeServer {
       'POST /auth/signup' => (201, {'token': 'token-1'}),
       _ when !signedIn => (401, _error('UNAUTHORIZED', '로그인이 필요합니다.')),
       'POST /auth/logout' => (204, null),
-      'GET /me' || 'PATCH /me' => (
+      'POST /me/password' when bodies[key]!['currentPassword'] != 'right-pass' =>
+        (400, _error('WRONG_PASSWORD', '지금 비밀번호가 맞지 않습니다.')),
+      'GET /me' || 'PATCH /me' || 'POST /me/password' => (
           200,
           {
             'role': role,
@@ -117,8 +120,10 @@ class FakeServer {
             'email': null,
             'joinedOn': '2026-12-01',
             'company': {'name': 'HNH Tech'},
+            'mustChangePassword': temporary = temporary && key != 'POST /me/password',
           }
         ),
+      'POST /company/employees/1/password-reset' => (200, {'loginId': 'hong1', 'temporaryPassword': 'abcde23456'}),
       'GET /attendance/today' => (200, {'attendance': today}),
       'POST /attendance/check-in' => (201, today = day(dateKey(koreaNow()), 'working')),
       'POST /attendance/check-out' => (200, today = {...today!, 'status': 'done', 'checkOut': DateTime.now().toUtc().toIso8601String()}),
@@ -577,6 +582,73 @@ void main() {
     expect(find.text('오늘 10명 중 8명이 일하고 있어요'), findsOneWidget);
     await ceoMenu(tester, '직원 기록');
     expect(inTable('오전반차'), findsOneWidget);
+  });
+
+  testWidgets('사장이 임시 비밀번호를 만들어 한 번 보여준다', (tester) async {
+    final server = FakeServer('ceo');
+    await open(tester, server);
+    await login(tester);
+    await ceoMenu(tester, '직원 관리');
+    await tapText(tester, find.text('직원 1'));
+    await tapText(tester, find.text('임시 비밀번호 만들기'));
+    expect(server.requests, isNot(contains('POST /company/employees/1/password-reset')));
+    await tapText(tester, find.text('만들기'));
+    expect(find.text('hong1'), findsOneWidget);
+    expect(find.text('abcde23456'), findsOneWidget);
+    await tapText(tester, find.text('확인'));
+    expect(find.text('abcde23456'), findsNothing);
+  });
+
+  testWidgets('임시 비밀번호로 들어오면 새 비밀번호를 정해야 홈이 열린다', (tester) async {
+    final server = FakeServer('employee')..temporary = true;
+    await open(tester, server);
+    await login(tester);
+    expect(find.text('새 비밀번호 정하기'), findsOneWidget);
+    expect(server.requests, isNot(contains('GET /attendance/today')));
+
+    Future<void> submit(String current, String next, String repeat, String message) async {
+      for (final (i, value) in [current, next, repeat].indexed) {
+        await tester.enterText(find.byType(TextField).at(i), value);
+      }
+      await tapText(tester, find.text('비밀번호 바꾸기'));
+      expect(find.text(message), findsOneWidget);
+      await waitForMessage(tester);
+    }
+
+    await submit('right-pass', 'short', 'short', '새 비밀번호는 8자 이상 입력해주세요.');
+    await submit('right-pass', 'new-pass-1', 'new-pass-2', '새 비밀번호가 서로 달라요.');
+    expect(server.requests, isNot(contains('POST /me/password')));
+    await submit('wrong', 'new-pass-1', 'new-pass-1', '지금 비밀번호가 맞지 않습니다.');
+    expect(find.text('새 비밀번호 정하기'), findsOneWidget);
+    await submit('right-pass', 'new-pass-1', 'new-pass-1', '비밀번호를 바꿨어요.');
+    expect(server.bodies['POST /me/password'], {'currentPassword': 'right-pass', 'newPassword': 'new-pass-1'});
+    expect(find.text('출근 전'), findsOneWidget);
+  });
+
+  testWidgets('임시 비밀번호 화면에서 뒤로 가면 로그아웃된다', (tester) async {
+    final store = MemoryStore('token-1');
+    await open(tester, FakeServer('employee')..temporary = true, store: store);
+    expect(find.text('새 비밀번호 정하기'), findsOneWidget);
+    await tester.tap(find.byTooltip('뒤로'));
+    await tester.pumpAndSettle();
+    expect(store.token, isNull);
+    await tapText(tester, find.text('비밀번호 찾기'));
+    expect(find.textContaining('사장님께 임시 비밀번호를 요청하세요.'), findsOneWidget);
+  });
+
+  testWidgets('내 정보에서 비밀번호를 바꾸고 돌아온다', (tester) async {
+    final server = FakeServer('employee');
+    await open(tester, server);
+    await login(tester);
+    await tester.tap(find.byTooltip('내 정보'));
+    await tester.pumpAndSettle();
+    await tapText(tester, find.text('비밀번호 변경'));
+    for (final (i, value) in ['right-pass', 'new-pass-1', 'new-pass-1'].indexed) {
+      await tester.enterText(find.byType(TextField).at(i), value);
+    }
+    await tapText(tester, find.text('비밀번호 바꾸기'));
+    expect(find.text('비밀번호를 바꿨어요.'), findsOneWidget);
+    expect(find.text('출근 전'), findsOneWidget);
   });
 
   testWidgets('연락처를 서버에 저장한다', (tester) async {

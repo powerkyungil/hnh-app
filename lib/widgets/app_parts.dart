@@ -351,7 +351,10 @@ class PhoneWidth extends StatelessWidget {
 class FormScaffold extends StatelessWidget {
   final String title;
   final Widget body;
-  const FormScaffold({super.key, required this.title, required this.body});
+
+  /// 없으면 이전 화면으로 돌아간다.
+  final VoidCallback? onBack;
+  const FormScaffold({super.key, required this.title, required this.body, this.onBack});
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -366,7 +369,7 @@ class FormScaffold extends StatelessWidget {
                       AppIconButton(
                         AppIcons.left,
                         label: '뒤로',
-                        onPressed: () => Navigator.pop(context),
+                        onPressed: onBack ?? () => Navigator.pop(context),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -382,6 +385,36 @@ class FormScaffold extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      );
+}
+
+/// 복사 버튼이 있는 값
+class AppCopyBox extends StatelessWidget {
+  final String text;
+  final String label;
+  const AppCopyBox(this.text, {super.key, required this.label});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        decoration: BoxDecoration(
+          color: AppColors.background,
+          borderRadius: BorderRadius.circular(AppSizes.controlRadius),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Row(
+          children: [
+            Expanded(child: SelectableText(text, style: AppText.mono(17))),
+            AppIconButton(
+              AppIcons.copy,
+              label: '$label 복사',
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: text));
+                showAppMessage(context, '복사했어요.');
+              },
+            ),
+          ],
         ),
       );
 }

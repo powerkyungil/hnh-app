@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../data/api.dart';
 import '../../data/attendance.dart';
 import '../../data/employee.dart';
@@ -44,27 +43,7 @@ class _CeoHomeViewState extends State<CeoHomeView> {
           children: [
             Text('아래 회사 코드를 직원에게 공유하여\n회원가입 시 입력하도록 안내해주세요.', style: AppText.body),
             const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-              decoration: BoxDecoration(
-                color: AppColors.background,
-                borderRadius: BorderRadius.circular(AppSizes.controlRadius),
-                border: Border.all(color: AppColors.line),
-              ),
-              child: Row(
-                children: [
-                  Expanded(child: SelectableText(code, style: AppText.mono(17))),
-                  AppIconButton(
-                    AppIcons.copy,
-                    label: '회사 코드 복사',
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: code));
-                      showAppMessage(context, '회사 코드가 복사되었습니다.');
-                    },
-                  ),
-                ],
-              ),
-            ),
+            AppCopyBox(code, label: '회사 코드'),
           ],
         ),
         actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),

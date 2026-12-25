@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../data/api.dart';
 import '../../data/employee.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_button.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_loader.dart';
 import '../../widgets/app_parts.dart';
@@ -32,6 +33,50 @@ class _CeoEmployeeViewState extends State<CeoEmployeeView> {
           if (mounted) showAppMessage(context, message);
         },
       );
+
+  void _confirmReset(EmployeeInfo employee) => showDeleteDialog(
+        context,
+        title: '임시 비밀번호',
+        message: '${employee.name} 직원의 임시 비밀번호를 만들까요?\n지금 비밀번호는 쓸 수 없게 되고, 모든 기기에서 로그아웃돼요.',
+        confirmLabel: '만들기',
+        onDelete: () => _reset(employee),
+      );
+
+  Future<void> _reset(EmployeeInfo employee) async {
+    final ({String loginId, String password}) account;
+    try {
+      account = await ApiScope.of(context).resetEmployeePassword(employee.id);
+    } catch (error) {
+      if (mounted) showAppMessage(context, errorText(error));
+      return;
+    }
+    if (!mounted) return;
+    // 한 번만 보여주므로 바깥을 눌러 실수로 닫지 않게 한다.
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: Text('${employee.name}님의 임시 비밀번호', style: AppText.heading.copyWith(fontSize: 20)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('직원에게 직접 전해주세요. 24시간 안에 로그인해서 새 비밀번호를 정해야 해요.', style: AppText.body),
+              const SizedBox(height: 16),
+              AppInfoRow('아이디', account.loginId),
+              const SizedBox(height: 8),
+              AppCopyBox(account.password, label: '임시 비밀번호'),
+              const SizedBox(height: 12),
+              Text('이 창을 닫으면 다시 볼 수 없어요.', style: AppText.caption),
+            ],
+          ),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        actions: [AppButton('확인', color: AppColors.work, onPressed: () => Navigator.pop(ctx))],
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -93,6 +138,11 @@ class _CeoEmployeeViewState extends State<CeoEmployeeView> {
                         AppInfoRow('가입일', emp.joinedOn),
                         AppInfoRow('연락처', emp.phone),
                         AppInfoRow('이메일', emp.email ?? '-'),
+                        const SizedBox(height: 12),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: AppButton('임시 비밀번호 만들기', onPressed: () => _confirmReset(emp)),
+                        ),
                       ],
                     );
                   },

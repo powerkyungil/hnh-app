@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'data/api.dart';
 import 'screens/login_screen.dart';
+import 'screens/password_screen.dart';
 import 'screens/signup_screen.dart';
 import 'screens/ceo/ceo_main_screen.dart';
 import 'screens/employee/employee_main_screen.dart';
@@ -65,8 +66,9 @@ class _MyAppState extends State<MyApp> {
         routes: {
           '/login': (context) => const LoginScreen(),
           '/signup': (context) => const SignupScreen(),
-          '/ceo_main': (context) => const _SignedIn(ceo: true, child: CeoMainScreen()),
-          '/employee_main': (context) => const _SignedIn(ceo: false, child: EmployeeMainScreen()),
+          '/password': (context) => const _SignedIn(route: '/password', child: PasswordScreen()),
+          '/ceo_main': (context) => const _SignedIn(route: '/ceo_main', child: CeoMainScreen()),
+          '/employee_main': (context) => const _SignedIn(route: '/employee_main', child: EmployeeMainScreen()),
         },
       ),
     );
@@ -75,9 +77,9 @@ class _MyAppState extends State<MyApp> {
 
 /// 웹 주소로 바로 들어와도 로그인과 역할을 확인한다. 실제 권한 검사는 서버가 한다.
 class _SignedIn extends StatefulWidget {
-  final bool ceo;
+  final String route;
   final Widget child;
-  const _SignedIn({required this.ceo, required this.child});
+  const _SignedIn({required this.route, required this.child});
 
   @override
   State<_SignedIn> createState() => _SignedInState();
@@ -86,7 +88,7 @@ class _SignedIn extends StatefulWidget {
 class _SignedInState extends State<_SignedIn> {
   late bool _allowed = _check();
 
-  bool _check() => ApiScope.of(context).user?.isCeo == widget.ceo;
+  bool _check() => ApiScope.of(context).user?.homeRoute == widget.route;
 
   @override
   void initState() {

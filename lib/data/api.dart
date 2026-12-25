@@ -34,15 +34,19 @@ class CurrentUser {
   final String joinedOn;
   final String company;
 
+  /// 임시 비밀번호로 로그인해서 새 비밀번호를 정해야 하는 상태
+  final bool mustChangePassword;
+
   CurrentUser.fromJson(Map<String, dynamic> json)
       : isCeo = json['role'] == 'ceo',
         name = json['name'] as String,
         phone = json['phone'] as String,
         email = json['email'] as String?,
         joinedOn = json['joinedOn'] as String,
-        company = (json['company'] as Map<String, dynamic>)['name'] as String;
+        company = (json['company'] as Map<String, dynamic>)['name'] as String,
+        mustChangePassword = json['mustChangePassword'] as bool;
 
-  String get homeRoute => isCeo ? '/ceo_main' : '/employee_main';
+  String get homeRoute => mustChangePassword ? '/password' : isCeo ? '/ceo_main' : '/employee_main';
 }
 
 /// hnh-api와 통신하고 로그인 상태를 가진다.
@@ -121,6 +125,12 @@ class Api {
     );
   }
 
+  Future<void> changePassword({required String current, required String next}) async {
+    user = CurrentUser.fromJson(
+      await _send('POST', '/me/password', body: {'currentPassword': current, 'newPassword': next}),
+    );
+  }
+
   Future<WorkDay?> today() async {
     final day = (await _send('GET', '/attendance/today'))['attendance'];
     return day == null ? null : WorkDay.fromJson(day as Map<String, dynamic>);
@@ -147,6 +157,12 @@ class Api {
   }
 
   Future<void> removeEmployee(int id) => _send('DELETE', '/company/employees/$id');
+
+  /// 임시 비밀번호는 이때 한 번만 받을 수 있다.
+  Future<({String loginId, String password})> resetEmployeePassword(int id) async {
+    final result = await _send('POST', '/company/employees/$id/password-reset');
+    return (loginId: result['loginId'] as String, password: result['temporaryPassword'] as String);
+  }
 
   /// [before]보다 먼저 올라온 공지를 최신순으로 받는다.
   Future<Page<Notice>> notices({int limit = 20, int? before}) async => _page(
